@@ -11,7 +11,7 @@ Ibrahim Azeem Mohammed · NIT Warangal · 23ECB1F08
 
 [Quick start](#quick-start) · [Demo walkthrough](#demo-walkthrough) · [Evaluation](#evaluation) · [Data and design](#data-and-design)
 
-**[Watch the ContactSync demo on Loom](https://www.loom.com/share/5f70499ee6964284bfac0ff639e72b26)**
+**[Watch the ContactSync demo on Loom (Demo Video) ](https://www.loom.com/share/5f70499ee6964284bfac0ff639e72b26)**
 
 The video walks through a fresh import, Hannah Brooks’s identity and detail
 reviews, a replay with the same database, and the matching baseline results.
