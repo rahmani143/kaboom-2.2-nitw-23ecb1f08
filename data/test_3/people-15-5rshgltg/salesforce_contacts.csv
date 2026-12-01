@@ -1,0 +1,16 @@
+Id,FirstName,LastName,Email,Phone,Title,Account_Name,HasOptedOutOfEmail,LastModifiedDate
+TEST-SF-000011,Robert,Orvane,robert.orvane.11@brindle.example,201-555-0120,Operations Lead,Brindle Arc Studio,false,2026-10-10T00:00:00+00:00
+TEST-SF-000005,Neris,Orvane,sales@testing.example,201-555-0108,Sales Director,Quillhaven Supply,false,2026-10-16T00:00:00+00:00
+TEST-SF-000012,Zevin,Orvane,zevin.orvane.12@quillhaven.example,201-555-0122,Sales Director,Quillhaven Supply,false,2026-10-11T00:00:00+00:00
+TEST-SF-000003,Reese,Vennick,reese.vennick.3@copperfern.example,201-555-0104,VP Engineering,Copperfern Works,false,2026-10-02T00:00:00+00:00
+TEST-SF-000013,Neris,Darrowen,neris.darrowen.13@nacre.example,201-555-0124,Operations Lead,Nacre Freight,false,2026-10-12T00:00:00+00:00
+TEST-SF-000014,Robert,Veylin,robert.veylin.14@glassbrook.example,201-555-0126,VP Engineering,Glassbrook Foods,false,2026-10-18T00:00:00+00:00
+TEST-SF-000007,Mirel,Orvane,mirel.orvane.6@larkspur.example,,Operations Lead,Larkspur Circuit,false,2026-10-14T00:00:00+00:00
+TEST-SF-000009,Selan,Veylin,selan.veylin.8@violet.example,201-555-0114,VP Engineering,Violet Anvil Labs,false,2026-10-25T00:00:00+00:00
+TEST-SF-000008,Mirel,Orvane,mirel.orvane.7@quillhaven.example,201-555-0112,Sales Director,Quillhaven Supply,false,2026-10-16T00:00:00+00:00
+TEST-SF-000006,Mirel,Orvane,mirel.orvane.6@larkspur.example,201-555-0110,Operations Lead,Larkspur Circuit,false,2026-10-14T00:00:00+00:00
+TEST-SF-000015,Riona,Kestrel,sales@testing.example,201-555-0128,Operations Lead,Brindle Arc Studio,false,2026-10-25T00:00:00+00:00
+TEST-SF-000002,Selan,Thalen,selan.thalen.2@quillhaven.example,201-555-0102,Sales Director,Quillhaven Supply,false,2026-10-06T00:00:00+00:00
+TEST-SF-000001,Selan,Darrowen,selan.darrowen.1@quillhaven.example,201-555-0100,VP Engineering,Quillhaven Supply,false,2026-10-10T00:00:00+00:00
+TEST-SF-000004,Avira,Thalen,avira.thalen.4@glassbrook.example,201-555-0106,Operations Lead,Glassbrook Foods,false,2026-10-14T00:00:00+00:00
+TEST-SF-000010,Mirel,Vennick,mirel.vennick.10@quillhaven.example,201-555-0118,Sales Director,Quillhaven Supply,false,2026-10-05T00:00:00+00:00

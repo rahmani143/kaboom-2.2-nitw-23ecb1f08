@@ -22,17 +22,20 @@ from .home_gui import BG, BLUE, NAV, WHITE, HomePage
 from .json_export_gui import json_export_controls
 from .links import IdentityReview, IdentitySplit, sync_links
 from .normalize import company_tokens, fold, norm_email, norm_phone
+from .onboarding import GET_STARTED, Onboarding
 from .preview import preview_plan
 from .preview_gui import PreviewPage
 from .records import load_run
 from .review_queue_gui import QueueReview, ReviewQueuePage
 from .rounded_widgets import RoundedButton, RoundedCard
 from .trait_tables import TraitTable, comparison_rows, display_value, record_export, record_heading
+from .window_theme import install_titlebar_theme
 
 
 class SyncWindow:
     def __init__(self, root):
         self.root = root
+        install_titlebar_theme(root, NAV, WHITE)
         install_copy_controls(root)
         self.hover_help = HoverHelp(root)
         self.worker = ThreadPoolExecutor(max_workers=1)
@@ -45,6 +48,9 @@ class SyncWindow:
         self.review_context = None
         self.active_run_id = None
         self.pending_preview = None
+        self.onboarding = Onboarding()
+        self.page_history = []
+        self.history_position = -1
         self.busy = False
         root.title("ContactSync")
         root.geometry("1280x820")
@@ -54,10 +60,36 @@ class SyncWindow:
         shell = tk.Frame(root, background=BG)
         shell.pack(fill="both", expand=True)
         shell.columnconfigure(1, weight=1)
-        shell.rowconfigure(0, weight=1)
+        shell.rowconfigure(1, weight=1)
+        guidance = tk.Frame(shell, background=BG)
+        guidance.grid(row=0, column=1, sticky="ew")
+        self.walkthrough_bar = tk.Frame(guidance, background=BG, padx=12, pady=5)
+        self.walkthrough_text = tk.StringVar()
+        tk.Label(self.walkthrough_bar, textvariable=self.walkthrough_text, background=BG, foreground="#194A75",
+                 anchor="w").pack(side="left", fill="x", expand=True)
+        self.walkthrough_button = ttk.Button(self.walkthrough_bar, text="Continue",
+                                             command=self.continue_walkthrough)
+        self.walkthrough_button.pack(side="right")
+        self.page_hint = tk.Frame(guidance, background="#EEF2FA", padx=12, pady=5)
+        self.page_hint.pack(fill="x")
+        self.hint_text = tk.StringVar()
+        tk.Label(self.page_hint, textvariable=self.hint_text, background="#EEF2FA", foreground="#194A75",
+                 anchor="w", justify="left", wraplength=645).pack(side="left", fill="x", expand=True)
+        ttk.Button(self.page_hint, text="Got it", command=self.dismiss_page_hint).pack(side="right")
         sidebar = tk.Frame(shell, background=NAV, width=220, padx=14, pady=18)
-        sidebar.grid(row=0, column=0, sticky="ns")
+        sidebar.grid(row=0, column=0, rowspan=2, sticky="ns")
         sidebar.pack_propagate(False)
+        history = tk.Frame(sidebar, background=NAV)
+        history.pack(anchor="w", pady=(0, 10))
+        history_colors = {"fill": "#223457", "color": WHITE, "hover": "#29416D", "radius": 18}
+        self.back_button = RoundedButton(history, "← Back", lambda: self.move_history(-1), **history_colors)
+        self.forward_button = RoundedButton(history, "Forward →", lambda: self.move_history(1), **history_colors)
+        self.back_button.pack(side="left", padx=(0, 6))
+        self.forward_button.pack(side="left")
+        self.hover_help.explain(self.back_button, "Return to the previous page.")
+        self.hover_help.explain(self.forward_button, "Return to the next page in your history.")
+        root.bind("<Alt-Left>", lambda _: self.move_history(-1))
+        root.bind("<Alt-Right>", lambda _: self.move_history(1))
         tk.Label(sidebar, text="ContactSync", bg=NAV, fg=WHITE,
                  font=("Segoe UI", 16, "bold")).pack(anchor="w", pady=(0, 16))
         self.nav = {}
@@ -73,20 +105,22 @@ class SyncWindow:
                  bg="#1E2E50", fg="#E5EDFA", wraplength=160, justify="left",
                  anchor="w").pack(fill="x")
         ttk.Button(sidebar_help.content, text="How to use",
-                   command=lambda: open_guide(root, self.show_page)).pack(fill="x", pady=(8, 0))
+                   command=lambda: open_guide(root, self.show_page, self.onboarding)).pack(fill="x", pady=(8, 0))
         self.home = HomePage(shell, self.start_preview, lambda: self.show_page("Add files"),
-                             self.open_review_case, self.decide_home_case)
-        self.home.grid(row=0, column=1, sticky="nsew")
-        self.activity = ActivityPage(shell, self.open_last_summary, self.open_activity_review)
-        self.activity.grid(row=0, column=1, sticky="nsew")
+                             self.open_review_case, self.decide_home_case, self.onboarding,
+                             self.walkthrough_actions(), self.mark_onboarding)
+        self.home.grid(row=1, column=1, sticky="nsew")
+        root.bind("<Escape>", self.dismiss_start_tip, add="+")
+        self.activity = ActivityPage(shell, self.open_activity_review)
+        self.activity.grid(row=1, column=1, sticky="nsew")
         self.review_queue = ReviewQueuePage(shell, self.open_review_case, lambda: self.show_page("Add files"),
                                             self.hover_help.explain)
-        self.review_queue.grid(row=0, column=1, sticky="nsew")
+        self.review_queue.grid(row=1, column=1, sticky="nsew")
         self.preview_page = PreviewPage(shell, self.apply_preview, self.cancel_preview)
-        self.preview_page.grid(row=0, column=1, sticky="nsew")
+        self.preview_page.grid(row=1, column=1, sticky="nsew")
         frame = ttk.Frame(shell, padding=16)
         self.workspace = frame
-        frame.grid(row=0, column=1, sticky="nsew")
+        frame.grid(row=1, column=1, sticky="nsew")
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(4, weight=1)
         ttk.Label(frame, text="CRM Contact Sync", font=("Segoe UI", 19, "bold")).grid(
@@ -116,7 +150,8 @@ class SyncWindow:
         self.sync_button.pack(side="left", padx=(0, 8))
         self.preview_button.pack(side="left", padx=(0, 8))
         self.evaluation_button.pack(side="left", padx=(0, 12))
-        help_button = ttk.Button(actions, text="How to use", command=lambda: open_guide(root, self.show_page))
+        help_button = ttk.Button(actions, text="How to use",
+                                 command=lambda: open_guide(root, self.show_page, self.onboarding))
         help_button.pack(side="right")
         for button, explanation in (
             (self.load_button, "Inspect the two CSVs."),
@@ -160,7 +195,7 @@ class SyncWindow:
         self.summary = self.table("Run summary", ("Metric", "Count"))
         self.sections = {
             "People": self.links, "Needs your check": self.reviews,
-            "What changed": self.log, "Add files": self.records,
+            "Decision log": self.log, "Add files": self.records, "Last update summary": self.summary,
         }
         for table in (self.links, self.log, self.reviews):
             table.bind("<Button-3>", lambda event, target=table: self.basis_menu(event, target))
@@ -193,20 +228,67 @@ class SyncWindow:
         self.source_details["hs"] = self.add_contact_pane("HubSpot")
         self.resolution = self.add_contact_pane("Proposed values", ("Field", "Value", "Status", "Source", "Reason"))
         self.comparison.grid_remove()
-        self.tabs.bind("<<NotebookTabChanged>>", lambda event: self.show_detail())
+        self.tabs.bind("<<NotebookTabChanged>>", self.workspace_tab_changed)
         self.tab_guide.set(TAB_GUIDE["Mapped records"])
         self.root.after_idle(self.reset_layout)
         self.show_page("Home")
 
-    def show_page(self, page):
+    def remember_page(self, page):
+        if self.history_position < 0 or self.page_history[self.history_position] != page:
+            self.page_history[self.history_position + 1:] = [page]
+            self.history_position += 1
+
+    def update_history_buttons(self):
+        back = not self.busy and (self.pending_preview is not None or self.history_position > 0)
+        forward = (not self.busy and self.pending_preview is None
+                   and self.history_position + 1 < len(self.page_history))
+        self.back_button.set_enabled(back)
+        self.forward_button.set_enabled(forward)
+
+    def move_history(self, offset):
+        if self.busy:
+            return "break"
+        if self.pending_preview is not None:
+            if offset < 0:
+                self.cancel_preview()
+            return "break"
+        position = self.history_position + offset
+        if 0 <= position < len(self.page_history):
+            self.history_position = position
+            self.show_page(self.page_history[position], remember=False)
+        return "break"
+
+    def update_sidebar(self, page):
+        selected = "What changed" if page in {"Decision log", "Last update summary"} else page
+        for label, button in self.nav.items():
+            button.set_fill(BLUE if label == selected else NAV)
+
+    def workspace_tab_changed(self, event):
+        if self.workspace.winfo_manager():
+            tab = self.tabs.select()
+            page = next((name for name, table in self.sections.items() if str(table.master) == tab), None)
+            if page and page != "Needs your check":
+                self.current_page = page
+                self.remember_page(page)
+                self.update_sidebar(page)
+                self.update_history_buttons()
+                self.show_page_hint(page)
+                if page == "People" and self.bases:
+                    self.mark_onboarding("people_seen")
+        self.show_detail()
+
+    def show_page(self, page, *, remember=True):
         if self.pending_preview is not None and self.busy:
             return
         self.pending_preview = None
+        if page != "Home" and getattr(self, "current_page", None) == "Home":
+            self.dismiss_start_tip()
         self.current_page = page
+        if remember:
+            self.remember_page(page)
         self.preview_page.grid_remove()
         self.review_queue.grid_remove()
-        for label, button in self.nav.items():
-            button.set_fill(BLUE if label == page else NAV)
+        self.update_sidebar(page)
         self.activity.grid_remove()
         if page == "Home":
             self.workspace.grid_remove()
@@ -221,6 +303,8 @@ class SyncWindow:
                 self.activity.load([])
                 self.activity.notice.set(f"Could not read the decision history. {exc}")
             self.activity.grid()
+            if self.activity.entries:
+                self.mark_onboarding("history_seen")
         elif page == "Needs your check":
             self.home.grid_remove()
             self.workspace.grid_remove()
@@ -229,15 +313,87 @@ class SyncWindow:
             self.home.grid_remove()
             self.workspace.grid()
             self.tabs.select(self.sections[page].master)
+            if page == "People" and self.bases:
+                self.mark_onboarding("people_seen")
+        self.update_history_buttons()
+        self.show_page_hint(page)
 
-    def open_last_summary(self):
-        self.activity.grid_remove()
-        self.workspace.grid()
-        self.tabs.select(self.summary.master)
+    def mark_onboarding(self, flag):
+        self.onboarding.mark(flag)
+        self.home.refresh_onboarding()
+        self.update_walkthrough()
 
-    def open_activity_review(self, entry):
+    def walkthrough_actions(self):
+        return {
+            "files_added": lambda: self.show_page("Add files"),
+            "previewed": self.start_preview,
+            "first_answer": self.start_first_check,
+            "people_seen": lambda: self.show_page("People"),
+            "history_seen": lambda: self.show_page("What changed"),
+        }
+
+    def start_first_check(self):
+        if self.pending_preview is not None:
+            self.apply_preview()
+        elif self.review_context is None:
+            self.start_preview()
+        else:
+            self.show_page("Needs your check")
+
+    def continue_walkthrough(self):
+        pending = self.onboarding.next_step()
+        if pending and not self.busy:
+            self.walkthrough_actions()[pending[0]]()
+
+    def update_walkthrough(self):
+        pending = self.onboarding.next_step()
+        if (not pending or self.onboarding.has("walkthrough_dismissed")
+                or (getattr(self, "current_page", None) == "Home" and self.pending_preview is None)):
+            self.walkthrough_bar.pack_forget()
+            return
+        total = len(GET_STARTED)
+        done = sum(self.onboarding.has(flag) for flag, _ in GET_STARTED)
+        self.walkthrough_text.set(f"Get started · {done} of {total} complete · Next: {pending[1]}")
+        label = "Apply these changes" if pending[0] == "first_answer" and self.pending_preview is not None else "Continue"
+        self.walkthrough_button.configure(text=label)
+        self.walkthrough_button.state(["disabled"] if self.busy else ["!disabled"])
+        if not self.walkthrough_bar.winfo_manager():
+            options = {"before": self.page_hint} if self.page_hint.winfo_manager() else {}
+            self.walkthrough_bar.pack(fill="x", **options)
+
+    def dismiss_start_tip(self, event=None):
+        if self.home.callout.winfo_ismapped():
+            self.mark_onboarding("first_callout_seen")
+
+    def show_page_hint(self, page):
+        hints = {
+            "Home": "Use Get started to guide your first update.",
+            "Add files": "Choose the folder with both CRM exports, then preview what will change.",
+            "Preview": "Look through the proposed changes. Apply saves them to your local database.",
+            "People": "Select a person, then choose which CRM details to compare.",
+            "Needs your check": "Open a card to check who belongs together or choose a detail to keep.",
+            "What changed": "Select a decision to see what happened and why.",
+            "Decision log": "Select a decision to see its reason and supporting records.",
+            "Last update summary": "See what changed or went missing during the latest update.",
+        }
+        self.hint_page = page
+        if self.onboarding.has(f"hint:{page}"):
+            self.page_hint.pack_forget()
+        else:
+            self.hint_text.set(hints[page])
+            self.page_hint.pack(fill="x")
+        self.update_walkthrough()
+
+    def dismiss_page_hint(self):
+        self.mark_onboarding(f"hint:{self.hint_page}")
+        self.page_hint.pack_forget()
+
+    def open_activity_review(self, entry, *, open_dialog=False):
         if self.busy or entry["run_id"] != self.active_run_id:
-            self.activity.notice.set("This is past history. Run sync and open the latest review.")
+            if self.active_run_id is None:
+                self.activity.notice.set("Run sync to load the current review queue.")
+            else:
+                self.activity.notice.set("This is past history. Open a review from the latest run.")
             return
         target = None
         if entry["kind"] == "field":
@@ -253,6 +409,9 @@ class SyncWindow:
                 }), None)
         if target is None:
             self.activity.notice.set("This review is no longer waiting.")
+            return
+        if open_dialog:
+            self.open_review_case(target)
             return
         self.show_page("Needs your check")
         self.review_queue.focus_review(target)
@@ -379,6 +538,8 @@ class SyncWindow:
 
     def set_busy(self, busy):
         self.busy = busy
+        self.update_history_buttons()
+        self.update_walkthrough()
         for button in (self.load_button, self.sync_button, self.preview_button, self.evaluation_button):
             button.state(["disabled" if busy else "!disabled"])
 
@@ -408,6 +569,11 @@ class SyncWindow:
             self.review_queue.grid_remove()
             self.preview_page.load(summary, rows)
             self.preview_page.grid()
+            self.mark_onboarding("files_added")
+            self.mark_onboarding("previewed")
+            self.mark_onboarding("first_callout_seen")
+            self.show_page_hint("Preview")
+            self.update_history_buttons()
 
         self.start_report("Preview", prepare, display)
 
@@ -485,6 +651,9 @@ class SyncWindow:
             return
 
         self.review_context = (database, salesforce, hubspot) if result is not None else None
+        self.mark_onboarding("files_added")
+        if review or grouping or split or (field_review and field_review.source_id):
+            self.mark_onboarding("first_answer")
         self.active_run_id = result.run_id if result is not None else None
         self.root.after_idle(self.reset_layout)
         self.review_rows.clear()
@@ -506,7 +675,7 @@ class SyncWindow:
         if result is None:
             self.home.refresh(None, [])
             self.review_queue.load([], loaded=False)
-            self.nav["Needs your check"].set_text("Needs your check")
+            self.nav["Needs your check"].set_badge(0)
             self.tabs.select(0)
             self.status.set(f"Loaded {len(salesforce)} Salesforce and {len(hubspot)} HubSpot records. "
                             "Next: Preview or Run sync.")
@@ -812,7 +981,8 @@ class SyncWindow:
         self.home.refresh((len(records), paired, len(linked) - paired, result.changed_rows,
                            datetime.now().strftime("%d %b %Y")), cases)
         self.review_queue.load(queue, loaded=True)
-        self.nav["Needs your check"].set_text(f"Needs your check  ·  {len(cases)}")
+        self.activity.set_summary(result)
+        self.nav["Needs your check"].set_badge(len(cases))
 
     def save_grouping(self, grouping):
         database, salesforce, hubspot = self.review_context
@@ -877,7 +1047,9 @@ class SyncWindow:
         future = self.worker.submit(lambda: (
             salesforce, hubspot, sync_links(database, salesforce, hubspot, field_reviews=actions)
         ))
-        self.wait_for_run(future, database, field_review=actions[0])
+        self.wait_for_run(future, database, field_review=next(
+            (action for action in actions if action.source_id), actions[0]
+        ))
 
     def show_detail(self):
         self.tab_guide.set(TAB_GUIDE.get(self.tabs.tab("current", "text"), ""))

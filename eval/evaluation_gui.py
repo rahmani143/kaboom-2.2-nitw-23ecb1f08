@@ -96,7 +96,7 @@ def _fill_baselines(panel, baselines):
 
 
 def open_evaluation_results(root, report):
-    cases, merges, checks, summaries, holdout, baselines = report
+    cases, merges, checks, summaries, holdout, baselines, testbench = report
     window = tk.Toplevel(root)
     window.title("Evaluation results")
     window.geometry("860x550")
@@ -111,7 +111,8 @@ def open_evaluation_results(root, report):
     ttk.Label(frame, text=(
         f"Main cases: {passed}/{len(cases)}   ·   Holdout: {holdout_passed}/{len(holdout)}   ·   "
         f"{sum(checks.values())} of {len(checks)} sync checks passed   ·   "
-        f"{len(merges)} incorrect merges on main set"
+        f"{len(merges)} incorrect merges on main set\n"
+        f"Testbench: {sum(not case['failures'] for case in testbench)}/{len(testbench)} passed"
     ), wraplength=750).pack(anchor="w", pady=(3, 12))
     footer = ttk.Frame(frame)
     footer.pack(side="bottom", fill="x", pady=(10, 0))
@@ -120,6 +121,7 @@ def open_evaluation_results(root, report):
         "cases": cases, "holdout_cases": holdout, "incorrect_merges": merges, "sync_checks": checks,
         "runs": dict(zip(("run1", "run2", "replay"), summaries)),
         "baselines": baselines,
+        "testbench_cases": testbench,
     }).pack(side="left")
     tabs = ttk.Notebook(frame)
     tabs.pack(fill="both", expand=True)
@@ -128,15 +130,18 @@ def open_evaluation_results(root, report):
     check_panel = ttk.Frame(tabs, padding=8)
     run_panel = ttk.Frame(tabs, padding=8)
     baseline_panel = ttk.Frame(tabs, padding=8)
+    testbench_panel = ttk.Frame(tabs, padding=8)
     tabs.add(case_panel, text="Cases")
     tabs.add(holdout_panel, text="Holdout cases")
     tabs.add(check_panel, text="Sync checks")
     tabs.add(run_panel, text="Run comparison")
     tabs.add(baseline_panel, text="Matching baselines")
+    tabs.add(testbench_panel, text="Testbench")
 
     _fill_cases(case_panel, cases)
     _fill_cases(holdout_panel, holdout)
     _fill_baselines(baseline_panel, baselines)
+    _fill_cases(testbench_panel, testbench)
 
     check_table = _table(check_panel, ("Check", "Status"), (460, 80))
     for label, passed in checks.items():

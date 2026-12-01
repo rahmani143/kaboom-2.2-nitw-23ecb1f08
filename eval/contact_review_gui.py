@@ -111,8 +111,8 @@ def open_contact_review(root, basis, initial_field, save):
         for uid, value in usable.items():
             crm = _crm(uid)
             if sum(_crm(other) == crm for other in usable) > 1:
-                crm = f"{crm} ({uid.split(':', 1)[1]})"
-            choices.append((f"{crm}: {display_value(value)}", uid))
+                crm = f"{crm} · {uid.split(':', 1)[1]}"
+            choices.append((f"{display_value(value)} ({crm})", uid))
         choices.append(("Send back to review", None))
         menu = ttk.Combobox(rows, state="readonly", width=18, values=[label for label, _ in choices])
         menu.grid(row=index * 2 + 1, column=4, sticky="ew", padx=6, pady=4)

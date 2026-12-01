@@ -7,6 +7,7 @@ import runpy
 import shutil
 from collections import Counter, defaultdict
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,7 +15,7 @@ from tempfile import TemporaryDirectory
 from .baselines import compare_baselines
 from .links import IdentityReview, IdentitySplit, sync_links
 from .preview import preview_sync
-from .records import load_run
+from .records import Record, load_run
 
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -245,9 +246,39 @@ def evaluate_holdout():
     return [_evaluate_case(case, result) for case in cases]
 
 
+def evaluate_testbench():
+    case_definitions = json.loads((DATA / "testbench_cases.json").read_text(encoding="utf-8"))
+    cases = []
+    with TemporaryDirectory() as temp:
+        for case in case_definitions:
+            records = {}
+            for source, default_day in (("sf", 0), ("hs", 1)):
+                changes = case.get(source, {})
+                if changes is None:
+                    records[source] = []
+                    continue
+                values = {
+                    "first": "Riona", "last": "Thalen", "email": "riona.thalen@quillhaven.example",
+                    "phone": "415-555-0110", "title": "Sales Director", "company": "Quillhaven Supply",
+                    "optout": False, **changes,
+                }
+                modified = datetime(2026, 10, 1, tzinfo=timezone.utc) + timedelta(
+                    days=values.pop("day", default_day)
+                )
+                records[source] = [Record(f"{source}:{case['id']}", source, modified=modified, **values)]
+            sf, hs = records["sf"], records["hs"]
+            result = sync_links(Path(temp) / (case["id"] + ".sqlite3"), sf, hs)
+            definition = {
+                **case, "fields": case.get("fields", {}),
+                "pair": [sf[0].uid if sf else None, hs[0].uid if hs else None],
+            }
+            cases.append(_evaluate_case(definition, result))
+    return cases
+
+
 def evaluate_report():
     cases, incorrect_merges, checks, summaries, baselines = evaluate()
-    return cases, incorrect_merges, checks, summaries, evaluate_holdout(), baselines
+    return cases, incorrect_merges, checks, summaries, evaluate_holdout(), baselines, evaluate_testbench()
 
 
 def _print_cases(cases):
@@ -260,7 +291,7 @@ def _print_cases(cases):
 
 def main():
     argparse.ArgumentParser(description=__doc__).parse_args()
-    cases, incorrect_merges, checks, summaries, holdout, baselines = evaluate_report()
+    cases, incorrect_merges, checks, summaries, holdout, baselines, testbench = evaluate_report()
     _print_cases(cases)
     for label, passed in checks.items():
         print(f"{'PASS' if passed else 'FAIL'}  {label}")
@@ -273,11 +304,15 @@ def main():
     print("\nHoldout cases")
     _print_cases(holdout)
     print(f"{sum(not case['failures'] for case in holdout)}/{len(holdout)} holdout cases passed.")
+    print("\n20-case testbench")
+    _print_cases(testbench)
+    print(f"{sum(not case['failures'] for case in testbench)}/{len(testbench)} testbench cases passed.")
     print("\nMatching baselines (synthetic Run 2)")
     for baseline in baselines:
         print(f"{baseline['matcher']}: {len(baseline['incorrect_merges'])} wrong merges, "
               f"{len(baseline['missed_links'])} missed links")
-    return int(any(case["failures"] for case in cases) or bool(incorrect_merges) or not all(checks.values()))
+    return int(any(case["failures"] for case in cases + testbench)
+               or bool(incorrect_merges) or not all(checks.values()))
 
 
 if __name__ == "__main__":

@@ -2,10 +2,17 @@
 
 import unittest
 
-from eval.evaluation import evaluate, evaluate_holdout
+from eval.evaluation import evaluate, evaluate_holdout, evaluate_testbench
 
 
 class TestEvaluation(unittest.TestCase):
+    def test_twenty_case_testbench(self):
+        cases = evaluate_testbench()
+        self.assertEqual(len(cases), 20)
+        for case in cases:
+            with self.subTest(case=case["id"]):
+                self.assertEqual(case["failures"], [])
+
     def test_personal_email_with_conflicting_names_goes_to_review(self):
         case = next(case for case in evaluate_holdout() if case["id"] == "H01")
         self.assertEqual(case["observed"], "review")

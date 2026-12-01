@@ -8,3 +8,5 @@ venv/
 node_modules/
 .DS_Store
 /contact_links.sqlite3*
+/.contactsync_ui.sqlite3*
+/test_runs/

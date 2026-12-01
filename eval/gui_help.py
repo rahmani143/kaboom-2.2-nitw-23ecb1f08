@@ -3,6 +3,10 @@
 import tkinter as tk
 from tkinter import font, ttk
 
+from .home_gui import BG, BLUE, BORDER, INK, MUTED, NAV, WHITE
+from .onboarding import GET_STARTED
+from .rounded_widgets import RoundedButton, RoundedCard
+
 
 class HoverHelp:
     def __init__(self, root):
@@ -113,8 +117,8 @@ TOUR_STEPS = (
      "Click Load exports if you want to inspect the records first.", "Add files"),
     ("Preview the changes", "Click Preview to see links, field changes, and pending reviews. "
      "Choose Apply these changes when you are ready, or Cancel to go back.", "Add files"),
-    ("Check uncertain matches", "Open Who is this? to decide whether records belong to the same person. "
-     "Open Which detail? to choose between conflicting CRM values.", "Needs your check"),
+    ("Check uncertain matches", "Open Identity check to decide whether records belong to the same person. "
+     "Open Detail finalization to choose between conflicting CRM values.", "Needs your check"),
     ("Look up a person", "Select a name in People. Tick Salesforce, HubSpot, or Proposed values "
      "to compare those panes. Right-click the person for field review or to split a link.", "People"),
     ("See why things changed", "Open What changed and select a decision to see its evidence. "
@@ -122,56 +126,95 @@ TOUR_STEPS = (
 )
 
 
-def open_guide(root, navigate):
-    window = tk.Toplevel(root)
+def open_guide(root, navigate, onboarding=None):
+    existing = root.children.get("contactsync_guide")
+    if existing is not None:
+        existing.lift()
+        return existing
+    window = tk.Toplevel(root, name="contactsync_guide")
     window.title("How to use ContactSync")
+    window.geometry("770x420")
+    window.minsize(690, 400)
     window.transient(root)
-    window.resizable(False, False)
     window.bind("<Escape>", lambda _: window.destroy())
-    frame = ttk.Frame(window, padding=18)
+    frame = tk.Frame(window, background=BG)
     frame.pack(fill="both", expand=True)
-    ttk.Label(frame, text="How to use ContactSync", font=("Segoe UI", 17, "bold")).pack(anchor="w")
+    sidebar = tk.Frame(frame, background=NAV, padx=14, pady=16)
+    sidebar.pack(side="left", fill="y")
+    tk.Label(sidebar, text="ContactSync", background=NAV, foreground=WHITE,
+             font=("Segoe UI", 16, "bold")).pack(anchor="w", pady=(0, 14))
+    outline = tk.Frame(sidebar, background=NAV)
+    outline.pack(fill="x")
+    main = tk.Frame(frame, background=BG, padx=18, pady=16)
+    main.pack(side="left", fill="both", expand=True)
+    tk.Label(main, text="How to use ContactSync", background=BG, foreground=INK,
+             font=("Segoe UI", 20, "bold")).pack(anchor="w")
     progress = tk.StringVar()
+    step = tk.IntVar()
     heading = tk.StringVar()
     description = tk.StringVar()
-    ttk.Label(frame, textvariable=progress).pack(anchor="w", pady=(4, 9))
-    ttk.Label(frame, textvariable=heading, font=("Segoe UI", 13, "bold")).pack(anchor="w")
-    ttk.Label(frame, textvariable=description, wraplength=475, width=61).pack(anchor="w", pady=(5, 12))
-    ttk.Label(frame, text="Hover over clipped text to read it. Press Ctrl+C to copy selected rows.",
-              wraplength=475).pack(anchor="w", pady=(0, 12))
-
-    controls = ttk.Frame(frame)
-    controls.pack(fill="x")
+    tk.Label(main, textvariable=progress, background=BG, foreground=MUTED).pack(anchor="w", pady=(5, 3))
+    ttk.Progressbar(main, maximum=len(TOUR_STEPS), variable=step).pack(fill="x", pady=(0, 12))
+    card = RoundedCard(main, fill=WHITE, border=BORDER)
+    card.pack(fill="both", expand=True)
+    tk.Label(card.content, textvariable=heading, background=WHITE, foreground=INK,
+             font=("Segoe UI", 15, "bold"), anchor="w", justify="left").pack(fill="x")
+    paragraph = tk.Label(card.content, textvariable=description, background=WHITE, foreground=MUTED,
+                         anchor="w", justify="left")
+    paragraph.pack(fill="x", pady=(6, 12))
+    card.content.bind("<Configure>", lambda event: paragraph.configure(wraplength=max(260, event.width - 15)))
+    controls = tk.Frame(main, background=BG)
+    controls.pack(side="bottom", fill="x", pady=(10, 0))
     index = 0
 
     def render():
         title, steps, page = TOUR_STEPS[index]
-        progress.set(f"Step {index + 1} of {len(TOUR_STEPS)}")
+        completed = sum(onboarding.has(flag) for flag, _ in GET_STARTED) if onboarding else 0
+        progress.set(f"Step {index + 1} of {len(TOUR_STEPS)} · {completed} steps completed")
+        step.set(index + 1)
         heading.set(title)
         description.set(steps)
         back.state(["!disabled"] if index else ["disabled"])
-        forward.configure(text="Finish" if index == len(TOUR_STEPS) - 1 else "Next")
-        jump.configure(text=f"Open {page}")
+        forward.set_text("Finish" if index == len(TOUR_STEPS) - 1 else "Next")
+        jump.set_text(f"Open {page}")
+        for position, button in enumerate(step_buttons):
+            button.set_fill(BLUE if position == index else NAV)
+            done = onboarding and onboarding.has(GET_STARTED[position][0])
+            button.set_text(f"{'✓' if done else str(position + 1) + '.'} {TOUR_STEPS[position][0]}")
+
+    def select(position):
+        nonlocal index
+        index = position
+        render()
 
     def move(step):
-        nonlocal index
         if index + step == len(TOUR_STEPS):
             window.destroy()
-        else:
-            index += step
-            render()
+        elif 0 <= index + step < len(TOUR_STEPS):
+            select(index + step)
 
     def open_page():
         page = TOUR_STEPS[index][2]
         navigate(page)
 
-    ttk.Button(controls, text="Close", command=window.destroy).pack(side="left")
-    jump = ttk.Button(controls, command=open_page)
-    jump.pack(side="left", padx=6)
-    forward = ttk.Button(controls, command=lambda: move(1))
+    step_buttons = []
+    for position, (title, _, _) in enumerate(TOUR_STEPS):
+        button = RoundedButton(outline, f"{position + 1}. {title}", lambda i=position: select(i),
+                               fill=NAV, color=WHITE, hover="#29416D", anchor="w")
+        button.pack(fill="x", pady=2)
+        step_buttons.append(button)
+
+    jump = RoundedButton(card.content, "Open page", open_page,
+                         fill=WHITE, color=BLUE, hover="#EEF2FA", outline=BORDER)
+    jump.pack(anchor="w")
+    ttk.Button(controls, text="Close guide", command=window.destroy).pack(side="left")
+    forward = RoundedButton(controls, "Next", lambda: move(1), fill=BLUE, color=WHITE, hover="#1B45B0")
     forward.pack(side="right")
     back = ttk.Button(controls, text="Back", command=lambda: move(-1))
     back.pack(side="right", padx=6)
+    if onboarding:
+        stop_updates = onboarding.subscribe(render)
+        window.bind("<Destroy>", lambda event: stop_updates() if event.widget is window else None, add="+")
     render()
     forward.focus_set()
     return window

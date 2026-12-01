@@ -40,13 +40,16 @@ class RoundedCard(tk.Frame):
 
 
 class RoundedButton(tk.Canvas):
-    def __init__(self, parent, text, command, *, fill, color, hover, outline="", anchor="center"):
+    def __init__(self, parent, text, command, *, fill, color, hover, outline="", anchor="center", radius=9):
         self.face = font.Font(root=parent, family="Segoe UI", size=11)
         super().__init__(parent, background=parent.cget("background"), height=36,
                          width=self.face.measure(text) + 26, highlightthickness=0, cursor="hand2", takefocus=True)
         self.text, self.command = text, command
         self.fill, self.color, self.hover, self.outline = fill, color, hover, outline
         self.anchor = anchor
+        self.radius = radius
+        self.enabled = True
+        self.badge = 0
         self.hovering = self.focused = False
         self.bind("<Configure>", self._draw)
         self.bind("<Enter>", lambda _: self._set_hover(True))
@@ -67,8 +70,18 @@ class RoundedButton(tk.Canvas):
         self.configure(width=self.face.measure(text) + 26)
         self._draw()
 
+    def set_badge(self, count):
+        self.badge = count
+        self._draw()
+
+    def set_enabled(self, enabled):
+        self.enabled = enabled
+        self.configure(takefocus=enabled, cursor="hand2" if enabled else "arrow")
+        self._draw()
+
     def invoke(self):
-        self.command()
+        if self.enabled:
+            self.command()
         return "break"
 
     def _release(self, event):
@@ -86,7 +99,24 @@ class RoundedButton(tk.Canvas):
     def _draw(self, event=None):
         self.delete("all")
         width, height = self.winfo_width(), self.winfo_height()
-        _rectangle(self, width, height, 9, fill=self.hover if self.hovering else self.fill,
-                   outline="#83A6FC" if self.focused else self.outline, line_width=2 if self.focused else 1)
+        fill = self.hover if self.hovering and self.enabled else self.fill
+        focus = self.focused and self.enabled
+        _rectangle(self, width, height, self.radius, fill=fill,
+                   outline="#83A6FC" if focus else self.outline, line_width=2 if focus else 1)
         self.create_text(13 if self.anchor == "w" else width // 2, height // 2,
-                         text=self.text, fill=self.color, font=self.face, anchor=self.anchor)
+                         text=self.text, fill=self.color if self.enabled else "#A3B1CD",
+                         font=self.face, anchor=self.anchor)
+        if self.badge > 0:
+            label = str(self.badge) if self.badge < 100 else "99+"
+            right = width - 9
+            left = right - (29 if len(label) > 2 else 22)
+            middle = height // 2
+            if len(label) > 2:
+                self.create_oval(left, middle - 11, left + 22, middle + 11, fill="#FFC24B", outline="")
+                self.create_rectangle(left + 11, middle - 11, right - 11, middle + 11,
+                                      fill="#FFC24B", outline="")
+                self.create_oval(right - 22, middle - 11, right, middle + 11, fill="#FFC24B", outline="")
+            else:
+                self.create_oval(left, middle - 11, right, middle + 11, fill="#FFC24B", outline="")
+            self.create_text((left + right) // 2, middle, text=label,
+                             fill="#3C2800", font=("Segoe UI", 9, "bold"))

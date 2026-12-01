@@ -1,0 +1,11 @@
+OpportunityId,AccountId,AccountName,OpportunityName,Stage,CloseDate,AmountUSD,PrimaryContactCRM,PrimaryContactId
+OPP-001,0015e00000ACC01,Northwind Logistics,Dispatch software renewal,Negotiation,2026-12-18,42000,Salesforce,0035e00000CON01
+OPP-002,0015e00000ACC02,Helios Energy Partners,Equipment monitoring pilot,Proposal,2027-01-15,28000,Salesforce,0035e00000CON02
+OPP-003,0015e00000ACC03,Brightwave Media,Advertising reporting rollout,Qualification,2027-02-01,19000,Salesforce,0035e00000CON03
+OPP-004,0015e00000ACC04,Tessellate Health,Patient scheduling pilot,Closed Won,2026-10-23,24000,Salesforce,0035e00000CON04
+OPP-005,0015e00000ACC05,Orbital Foods,Supplier portal renewal,Negotiation,2026-12-22,36000,Salesforce,0035e00000CON07
+OPP-006,0015e00000ACC06,Kestrel Manufacturing,Inventory planning expansion,Closed Lost,2026-10-29,51000,Salesforce,0035e00000CON05
+OPP-007,0015e00000ACC07,Lumen Retail Group,Store sourcing pilot,Discovery,2027-01-28,22000,HubSpot,510005
+OPP-008,0015e00000ACC08,Pinecrest Insurance,Claims routing upgrade,Proposal,2027-02-12,48000,Salesforce,0035e00000CON10
+OPP-009,0015e00000ACC09,Vantage Cloud Systems,Usage reporting rollout,Qualification,2027-01-20,33000,Salesforce,0035e00000CON09
+OPP-010,0015e00000ACC10,Marlow & Finch Legal,Document intake renewal,Closed Won,2026-11-04,17500,Salesforce,0035e00000CON12

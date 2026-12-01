@@ -1,321 +1,165 @@
-# Kaboom AI take-home | 2.2 Cross-CRM contact sync
+# ContactSync
 
-- **Name:**
-- **College and roll number:**
-- **Problem:** 2.2 Cross-CRM contact sync
+ContactSync reconciles Salesforce and HubSpot contact exports. It links records
+that belong to the same person, flags uncertain matches, and lets a reviewer
+choose which details to keep. The desktop app works with CSVs and saves its
+results in a local SQLite database.
 
-## Demo video
+**Kaboom AI take-home · Problem 2.2 · Cross-CRM contact sync**
 
-[Link to your 2 to 3 minute screen recording with your voice]
+Ibrahim Azeem Mohammed · NIT Warangal · 23ECB1F08
 
-## Setup
+[Quick start](#quick-start) · [Demo walkthrough](#demo-walkthrough) · [Evaluation](#evaluation) · [Data and design](#data-and-design)
 
-Open a terminal in the cloned repository and check that Python 3.11 or later
-is available with `python --version`. The command-line tools use Python's
-standard library and the sample CSVs in `data/`.
+<!-- Add the demo video link here when available. -->
+![ContactSync Home after the first sync, with 29 CRM rows read and eight items needing a check](docs/screenshots/home.png)
+
+## Quick start
+
+Use **Python 3.11 or later** with Tkinter for the desktop app. The CLI uses
+the Python standard library. Run these commands from the repository root:
 
 ```powershell
+python --version
+python -m eval.gui
+```
+
+The app starts on **Home**. The included Salesforce and HubSpot CSVs are in
+`data/`. To use your own exports, put `salesforce_contacts.csv` and
+`hubspot_contacts.csv` in the same folder and select it in **Add files**.
+The default database is `contact_links.sqlite3`. Choose a different path
+for an isolated test, or reuse the same path for a later export to retain
+saved contact IDs and decisions.
+
+For a quick CLI check with a separate database:
+
+```powershell
+$demoDb = Join-Path ([System.IO.Path]::GetTempPath()) "contact-sync-$([guid]::NewGuid()).sqlite3"
 python -m eval.records data
-python -m eval.links data
+python -m eval.links data --db $demoDb
+python -m eval.links data --db $demoDb
 ```
 
-The first command should load 15 Salesforce and 14 HubSpot records. Run the
-second command again against the same database to check that the replay
-creates zero contacts and zero links.
+The sample contains **15 Salesforce** and **14 HubSpot** records. A fresh
+sync creates **16 contacts and 24 links**. Replaying it creates **zero new
+contacts or links**.
 
-## How to run the demo
+## Demo walkthrough
 
-Run the source adapters from the repository root with Python 3.11 or later.
+1. **Preview the update.** See new people, new links, changes to individual
+   fields, and items waiting for review. **Apply these changes** saves the
+   previewed update. **Cancel** leaves the database untouched.
 
-```powershell
-python -m eval.records data
-```
+   ![The read-only Preview page showing pending reviews on a repeat run](docs/screenshots/preview.png)
 
-The command reads both sample exports and prints their contact counts. If your
-exports are in a subdirectory such as `data/run1`, pass `--run run1`.
-Use `eval.records.load_run` in Python to get the two lists of mapped contacts,
-including the original source IDs and CSV values.
+2. **Review Hannah Brooks’s identity.** Open **Needs your check → Identity
+   check**. Hannah has two Salesforce records and one HubSpot record. Compare
+   all three, set their **Belongs to** choices, and confirm the live grouping
+   before saving.
 
-Run the persistent contact linker twice to see the initial assignments and a replay.
+   ![Hannah Brooks group review showing two Salesforce records, one HubSpot record, and the live grouping preview](docs/screenshots/group-review.png)
 
-```powershell
-python -m eval.links data
-python -m eval.links data
-```
+3. **Choose which details to keep.** Open **Detail finalization** to compare
+   the CRM values and save your choices. The defaults fill blanks with a
+   usable value, treat equivalent titles as equal, and preserve opt-outs.
+   Conflicting values go to review. The newest email or title can appear as
+   a suggestion.
+4. **Inspect the result.** **People** shows the source IDs grouped by person.
+   **What changed** records source values, reasons, and reviewer actions. A
+   waiting entry can open its review. If a link is wrong, use **Split linked
+   records** to move a source record to its own contact.
 
-The linker saves CRM record IDs and their resolved contact IDs in
-`contact_links.sqlite3`. Use `--db` to select a different database. Reuse the
-same database across exports to keep existing contact IDs when values change.
-Automatic matching sends proposed duplicate CRM links for review. A reviewer
-can confirm that multiple records from a CRM belong to the same person.
+The in-app **Get started** checklist and [written guide](HOW_TO_USE.md)
+cover the workflow. Data dialogs support **Copy JSON** and **Download JSON**.
 
-Open the desktop interface with `python -m eval.gui`. Choose a folder that
-contains both CSV exports. **Load exports** previews the mapped records and
-their source values. **Run sync** writes to the selected database and refreshes
-the linked contacts and review decisions. In **Contacts by person**, each row
-shows which Salesforce and HubSpot IDs share a resolved contact. Select a row to
-compare the original values from the current exports side by side. **Run summary**
-shows the latest sync counts.
+## Evaluation
 
-The app opens on **Home**. Choose **Add new files** to reach the import
-controls, or **Preview first** to inspect the selected exports. After sync,
-Home shows the latest counts and the reviews waiting for a decision.
+In the app, click **Add files** in the sidebar, then **Run evaluation** in
+the top button row. In the **Evaluation results** window, open **Matching
+baselines** and select a matcher to see the individual record pairs.
 
-Use **What changed** in the sidebar to browse the saved decision history.
-Filter by person or CRM ID, the kind of decision, Automatic or Reviewer, or
-date. Select a decision to see its evidence and double-click a waiting decision
-from the current run to find it in **Needs your check**. You can copy or save
-the filtered history or the selected evidence as JSON.
-
-Click **How to use** for the step-by-step walkthrough, or open
-[the written guide](HOW_TO_USE.md). Each tab explains what you can
-do next. Hover over clipped text to read the full value. In the Decision log
-and review queue, press **Enter** on a selected row to take the same action as
-double-clicking it.
-
-**Proposed values** shows the field choices for the selected contact and the
-source record behind each choice. Blank and unusable values cannot replace
-usable ones. When personal emails or titles disagree, the newest usable
-record is suggested for review. Opted-out status takes precedence. Other
-conflicting fields are also marked for review. The app calculates proposals
-from the current exports each run.
-
-Open **Decision log** after sync to inspect the latest run. Right-click a person
-in **Decision log** or **Contacts by person** and choose **Review contact
-fields**. The table shows Salesforce, HubSpot, the selected value, and the
-status for each field. Select a row to see the reason and its usable sources.
-Use the **Your choice** dropdown beside each field, then commit the selections
-together with **Save all choices**. The dialog names the fields that
-need attention. From **To be reviewed**, double-click a field to open the same
-table. If the usable values change after approval, the field reopens.
-Identity decision evidence stays available by selecting its row in the log.
-
-Each run's entries are stored in the link database. To read the stored history
-as JSON lines, run:
-
-```powershell
-python -m eval.decision_log contact_links.sqlite3
-```
-
-Add `--run RUN_ID` to filter the output to the ID shown in the entry details.
-
-Reuse the same database when syncing a newer full export. The app fingerprints
-each row and reports new or changed, unchanged, and absent rows. It reuses
-matching evidence for unchanged pairs when the matching rules and shared
-identifiers agree, then checks ambiguity across the current exports. An absent
-row leaves its saved link available when it reappears. The checkpoint is saved
-in the same transaction as the links and decision log.
-Select **Rows absent from export** in **Run summary** to see which CRM IDs
-were present in the previous run but missing from the current export.
-
-If a saved link loses its matching support because its email or phone is shared,
-the pair appears in **To be reviewed**. Its contact ID is preserved while an
-admin confirms or splits the link.
-
-### Preview a sync or undo a link
-
-Use **Download JSON** or **Copy JSON** in a data dialog to save or copy the
-record comparison, review, dry-run preview, or evaluation report. Download
-opens a file picker. Unsaved field choices and group assignments are labeled
-separately from saved values in the exported data.
-
-Select text in a details panel and press **Ctrl+C**. In a table, select a row
-and press **Ctrl+C**, or right-click to copy a single cell. Right-click labels
-to copy their full text.
-
-Click **Preview** to see new contacts, links, field changes, and pending
-reviews for your selected exports. The **Before** and **After** columns show
-what would change. Select a row for source evidence. The preview runs
-on a temporary copy of your database, so it leaves the saved state intact.
-**Apply these changes** saves using the exports loaded for that preview.
-**Cancel** returns without saving. If the database or field rules change
-before applying, run a new preview.
-
-In **Contacts by person**, right-click a person with multiple CRM records and
-choose **Split linked records**. Select the record to move to a separate contact.
-The other records keep their current contact ID, and the app records the split
-in the decision log and honors it on future syncs.
-
-**Which ID survives?** If a pair review joins two existing contacts, the ID
-linked to the Salesforce record survives. If only one has an ID, that ID
-survives. When splitting, the remaining records keep the original ID and the
-moved record receives a new one. In a group review, the app favors retaining
-IDs with the largest overlap between the old contact and the new group.
-Separations are stored against the CRM record IDs, so changes to email or
-phone leave them in place.
-
-### GUI layout and test resets
-
-Drag the divider below the result table to give the details more height.
-In **Contacts by person**, drag either divider between **Salesforce**,
-**HubSpot**, and **Proposed values** to resize those panes independently.
-Use the checkboxes above the panes to show or hide each one. They start
-unchecked when the app opens.
-The layout returns to its starting proportions after a successful load, sync,
-or review.
-
-To start a feature test with an empty sync state, close the GUI and run:
-
-```powershell
-python -m eval.reset_test_db
-```
-
-Pass a path after the command if the GUI uses a different test database. The
-reset clears saved contacts, links, review decisions, run history, and
-checkpoints. The CSV exports stay available for the next first run. This
-command is a standalone development utility. Remove its entry point or omit the
-module from a distribution when test resets are no longer needed.
-
-In **To be reviewed**, double-click an identity row with both CRM IDs. Compare
-the two source cards and the matching evidence, then choose **Yes, link them**
-or **No, keep them separate**. **Decide later** leaves the review open for
-another time. Decisions are saved in the link database and applied on replay.
-
-If three or more records are connected to a single identity dispute, open the
-**Group review** row in **To be reviewed**. The dialog shows each CRM ID and
-its contact details. Use each row's **Belongs to** dropdown to group the
-records. The live preview updates as you choose. Click **Save grouping** to
-apply the whole group. Existing links start together, and unlinked records
-start separately.
-
-Edit `eval/matching_rules.json` to add known nicknames, title expansions and
-aliases, or shared inbox names. Restart the GUI after editing the file.
-
-### Edit field conflict rules
-
-Edit `eval/field_policy.json`, then click **Run sync** or **Preview** to
-load the new settings.
-
-| Strategy | Result when usable values disagree |
-|---|---|
-| `review` | Ask an admin to choose a value. |
-| `suggest_newest` | Show the newest value as a suggestion for approval. |
-| `newest_wins` | Select the newest usable value. A tie goes to review. |
-
-Opt-out uses `true_wins` so any source's opt-out is preserved. Blank or
-unusable values are skipped before applying the strategy. Saved reviewer
-choices still take precedence while their source values stay valid.
-
-To test, use a fresh test database with the sample exports. Run sync and
-find Jonathan Mercer in **Contacts by person**. Enable **Proposed values**
-and find **Phone**, which starts in review. Change `"phone": "review"` to
-`"phone": "newest_wins"`, save the file, and run sync again. His phone picks
-the newest usable value automatically. Restore `review` before rerunning the
-standard synthetic evaluation.
-
-## How to run the evaluation set and your results
-
-In the GUI, click **Run evaluation** to open the results window. **Cases** shows
-each expected and actual outcome, **Sync checks** shows replay, merge,
-fresh-import, and shuffled-row checks,
-and **Run comparison** puts the three runs side by side.
-
-You can also run the 16 synthetic cases from the terminal:
+To run the evaluation from a terminal:
 
 ```powershell
 python -m eval.evaluation
 python -m unittest eval.test_match eval.test_normalize eval.test_links
 ```
 
-The evaluation creates fresh exports and a temporary SQLite database. It
-checks the saved link and review outcomes, field proposals, exact changed
-source IDs, and final replay. It also compares linked source pairs with the
-synthetic ground truth and prints the IDs of any incorrect merges.
+Evaluation runs against fictional data in temporary databases. It leaves the
+working database untouched.
 
-The fresh-import check compares the incremental Run 2 result with Run 2 loaded
-into a separate empty database. It compares source-record groups, field
-decisions, and reviews. The shuffled-row check repeats the fresh import with a
-fixed shuffle and compares the same outcomes.
+| Check | Result |
+| --- | --- |
+| Main evaluation | 16 of 16 cases passed |
+| Initial holdout | 4 of 5 passed. All 5 passed after fixing the missed review. |
+| Separate testbench | 20 of 20 passed |
+| Run 2 | 6 new or changed rows, 26 unchanged rows, 3 new links |
+| Run 2 replay | 0 new or changed rows, 0 new contacts, 0 new links |
 
-The dry-run checks compare each previewed link, field change and review with
-the actual Run 2 result, and verify that the preview left the database
-byte-for-byte unchanged.
+The sync checks also cover a fresh Run 2 import, shuffled row order,
+missing and returning records, contact ID stability, and agreement between a
+preview and an applied run. The automated tests include rollback after a
+simulated checkpoint failure.
 
-Current results are 16 of 16 cases passed and zero incorrect merges in the
-synthetic data. Run 2 reported 6 new or changed rows, 26 unchanged rows,
-3 new links, and 4 contacts with changed selected values. The replay reported
-zero changes, new contacts, or new links.
+### Matching baselines
 
-The separate **Holdout cases** tab reports five new synthetic cases written
-against the existing rules. The initial score was **4 of 5**. H01 exposed a
-missed review for Abigail and Abby, who share an email but have different
-first names. The engine now sends a matching non-role email with conflicting
-names to review when that address appears once per CRM. All five holdout
-cases now pass. The CLI prints the scores separately and uses the main
-cases and sync checks for its exit status.
+These counts compare automatic cross-CRM links with the **synthetic Run 2**
+ground truth. All three missed automatic links from ContactSync were still
+waiting for a reviewer.
 
-**Matching baselines** compares automatic Salesforce–HubSpot pairs against
-the synthetic Run 2 ground truth. Email-only uses equal normalized emails.
-Name-only uses equal normalized first and last names. On this dataset our
-engine produced **0 wrong merges and 3 missed links**, email-only produced
-**2 and 4**, and name-only produced **1 and 4**. All three missed links from
-our engine were pending admin review. Select a matcher to see the exact
-records behind its counts.
+| Matcher | Wrong merges | Missed automatic links |
+| --- | ---: | ---: |
+| ContactSync | 0 | 3 |
+| Email only | 2 | 4 |
+| Name only | 1 | 4 |
 
-Match confidence describes the strength of evidence under our rules.
-**High** means a personal email and compatible names agree, or a non-shared
-phone, compatible names, and the employer agree. Conflicting saved links or
-competing candidates can still require review. **Low** means the evidence is
-weak, conflicting, or ambiguous, so the app asks for an admin decision.
-These labels are based on the matching rules.
+<!-- Evaluation screenshot: Matching baselines with the exact pairs visible. -->
 
-For an interactive run, open **Run summary** in the GUI after sync. It shows
-changes, reused comparisons, saved links, and separate counts for identity and
-field reviews. **Contacts with changed values** counts previously resolved
-contacts whose selected field values differ from the previous logged run.
-**Identity review rate** counts distinct CRM records in pending cases out of
-the rows in the current exports. **Field review rate** counts fields needing
-review out of all fields evaluated for resolved contacts.
+## Data and design
 
-## Architecture
+The main fixtures cover **10 fictional customer accounts** and **32 distinct
+CRM records** across two full exports. The records include nicknames, typos,
+duplicates, missing fields, shared inboxes, and conflicting details. Ten
+[fictional opportunities](data/opportunities.csv) give those accounts sales
+context. See [data notes](data/DATA_NOTES.md) for the fixture format and how
+to add a case.
 
-The CSV adapters in `eval/records.py` map source rows into a common contact
-model. `eval/match.py` and `eval/conflicts.py` evaluate identity and field
-evidence. `eval/links.py` stores links, checkpoints, reviewer choices, and
-the audit trail in SQLite. The Tkinter GUI and CLI call the same engine.
+To generate another set of exports and a separate test database:
 
-## Assumptions
+```powershell
+python -m data.generate_test_dataset --people 50 --seed 42
+```
 
-- Each run receives two full contact exports. Stable CRM record IDs identify
-  source rows across exports.
-- A missing row can be an export omission, so its saved link is retained.
-- Date comparisons use UTC. Phone normalization is designed for the formats
-  in the sample data.
+The CLI and GUI share the same Python engine. The CSV adapters preserve
+original source values. Matching rules use email, phone, name, and employer
+as evidence. Confidence labels describe rule strength. SQLite stores stable
+contact IDs, field choices, review decisions, and the audit history.
 
-## Key design decisions and trade-offs
+The app compares row contents across full exports and reuses matching
+evidence where it still applies. A row missing from one export retains its
+saved link so it can return under the same contact ID. Links, decisions, and
+checkpoints commit together. Preview runs against a temporary copy.
 
-- Conflicting identity evidence goes to review. Admins can group records,
-  keep them separate, or split a saved link.
-- Field rules are configurable. The defaults preserve opt-outs and require
-  approval when usable phone, title, or email values genuinely disagree.
-- Dry run uses a temporary database copy. The real sync commits links,
-  decisions, and checkpoints together.
+Edit [field policies](eval/field_policy.json) to require review, suggest the
+newest usable value, or select it automatically for a field. Opt-out always
+takes precedence. [Matching vocabulary](eval/matching_rules.json) contains
+nicknames, title variants, and shared inbox patterns.
 
-## Synthetic data
+### Scope and limitations
 
-The checked-in CSVs contain fictional contacts from two CRMs. The evaluation
-uses `data/generate_data.py` to build two full exports with stable synthetic
-ground truth. The five additional holdout cases are in `data/holdout/`.
+ContactSync imports contact CSVs and writes locally. Live CRM connections,
+scheduled sync, company and opportunity sync, and write-back would be
+separate integration work. The synthetic results measure the cases in this
+repo. Production accuracy and performance on large exports need broader tests.
 
-## AI usage notes
+## AI usage
 
-I used OpenAI Codex to help implement the sync engine and desktop GUI, and to
-write regression tests for the matching and review workflows.
+I used OpenAI Codex to help implement the engine, desktop GUI, and regression
+tests. The AI initially limited each person to one record per CRM. I caught
+that while reviewing Hannah Brooks: Salesforce record `0035e00000CON11`
+could not join the contact already linked to Salesforce `0035e00000CON10`
+and HubSpot `510010`.
 
-The AI initially enforced a one-record-per-CRM limit for each person. I caught
-the mistake while reviewing Hannah Brooks in the GUI. After linking
-Salesforce record `0035e00000CON10` to HubSpot record `510010`, the app
-rejected my attempt to confirm Salesforce record `0035e00000CON11` as the
-same person.
-
-We changed the review flow to let an admin confirm multiple records from the
-same CRM. Automatic matching still sends competing records to review. We
-verified the fix in the GUI and added a regression test that confirms all
-three records share Hannah's existing contact ID after a rerun.
-
-## Known limitations and what you would build next
-
-The app works with local CSV exports and SQLite. Live CRM APIs, scheduled
-sync, and CRM write-back would require separate integration work. The
-synthetic tests exercise the listed scenarios. Production matching quality
-and performance on large exports would need broader validation.
+We changed manual review to support multiple records from the same CRM
+under one person. A regression test verifies that confirming all three
+preserves the grouping and contact ID on replay.

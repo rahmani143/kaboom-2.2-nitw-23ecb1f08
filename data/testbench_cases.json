@@ -1,0 +1,22 @@
+[
+  {"id":"T01","why":"Capitalization and spaces in an email do not hide a match.","link":"match","hs":{"email":" RIONA.THALEN@QUILLHAVEN.EXAMPLE "},"fields":{"email":"no_conflict"}},
+  {"id":"T02","why":"A phone number still matches when one export includes the country code.","link":"match","sf":{"email":""},"hs":{"email":"","phone":"+1 (415) 555-0110"},"fields":{"phone":"no_conflict"}},
+  {"id":"T03","why":"Robert and Bob are known variants. The email agrees.","link":"match","sf":{"first":"Robert"},"hs":{"first":"Bob"},"fields":{"first":"no_conflict"}},
+  {"id":"T04","why":"The first and last names were swapped. The phone and company agree.","link":"match","sf":{"email":""},"hs":{"email":"","first":"Thalen","last":"Riona"}},
+  {"id":"T05","why":"One surname has a typo but the personal email agrees.","link":"match","hs":{"last":"Thalenn"},"fields":{"last":"review"}},
+  {"id":"T06","why":"An abbreviated title and a spelled-out title mean the same thing.","link":"match","sf":{"title":"VP Eng"},"hs":{"title":"Vice President of Engineering"},"fields":{"title":"no_conflict"}},
+  {"id":"T07","why":"A company suffix does not create a different employer.","link":"match","hs":{"company":"Quillhaven Supply LLC"},"fields":{"company":"no_conflict"}},
+  {"id":"T08","why":"Keep the usable phone when one export leaves it blank.","link":"match","hs":{"phone":""},"fields":{"phone":"fill_gap"}},
+  {"id":"T09","why":"The phone and company support linking when one email is blank.","link":"match","sf":{"email":""},"fields":{"email":"fill_gap"}},
+  {"id":"T10","why":"An exact email with a missing first name needs confirmation.","link":"review","sf":{"first":"","phone":""},"hs":{"phone":""}},
+  {"id":"T11","why":"A shared inbox alone does not link two people.","link":"no_match","sf":{"email":"sales@quillhaven.example","phone":""},"hs":{"email":"sales@quillhaven.example","phone":"","first":"Tavin","last":"Orvane"}},
+  {"id":"T12","why":"Two people at the same company share a switchboard number.","link":"no_match","hs":{"first":"Tavin","last":"Orvane","email":"tavin@quillhaven.example"}},
+  {"id":"T13","why":"Two people have the same name at different companies.","link":"no_match","hs":{"email":"riona@larkspur.example","phone":"415-555-0113","company":"Larkspur Circuit"}},
+  {"id":"T14","why":"A name and company match with no email or phone needs a person to check.","link":"review","sf":{"email":"","phone":""},"hs":{"email":"","phone":""}},
+  {"id":"T15","why":"Name and phone agree but employer and email changed.","link":"review","hs":{"company":"Larkspur Circuit","email":"riona@larkspur.example"}},
+  {"id":"T16","why":"Conflicting titles with the same timestamp have no newest value.","link":"match","hs":{"title":"Operations Lead","day":0},"fields":{"title":"review_without_suggestion"}},
+  {"id":"T17","why":"A newer conflicting title is suggested for review.","link":"match","hs":{"title":"Operations Lead"},"fields":{"title":"suggest_for_review:hs"}},
+  {"id":"T18","why":"A Salesforce opt-out is preserved when HubSpot says no.","link":"match","sf":{"optout":true},"fields":{"opt_out":"true_wins"}},
+  {"id":"T19","why":"A phone mismatch goes to field review even when identity is clear.","link":"match","hs":{"phone":"415-555-0111"},"fields":{"phone":"review"}},
+  {"id":"T20","why":"A Salesforce-only contact stays on its own.","link":"no_match","hs":null}
+]

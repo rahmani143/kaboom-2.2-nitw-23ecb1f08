@@ -1,0 +1,265 @@
+{
+  "seed": 207740229,
+  "fictional_people": 50,
+  "summary": {
+    "New or changed rows": 95,
+    "Unchanged rows": 0,
+    "Rows absent from export": 0,
+    "New contacts": 35,
+    "Contacts with changed values": 0,
+    "New links": 61,
+    "Linked rows in this export": 61,
+    "Reused pair comparisons": 0,
+    "Identity reviews": 11,
+    "Field reviews": 7
+  },
+  "wrong_merges": [],
+  "true_pairs_not_automatically_linked": [
+    [
+      "sf:TEST-SF-000002",
+      "hs:900001"
+    ],
+    [
+      "sf:TEST-SF-000004",
+      "hs:900003"
+    ],
+    [
+      "sf:TEST-SF-000008",
+      "hs:900008"
+    ],
+    [
+      "sf:TEST-SF-000009",
+      "hs:900008"
+    ],
+    [
+      "sf:TEST-SF-000010",
+      "hs:900009"
+    ],
+    [
+      "sf:TEST-SF-000012",
+      "hs:900011"
+    ],
+    [
+      "sf:TEST-SF-000013",
+      "hs:900011"
+    ],
+    [
+      "sf:TEST-SF-000016",
+      "hs:900014"
+    ],
+    [
+      "sf:TEST-SF-000019",
+      "hs:900017"
+    ],
+    [
+      "sf:TEST-SF-000024",
+      "hs:900022"
+    ],
+    [
+      "sf:TEST-SF-000031",
+      "hs:900028"
+    ],
+    [
+      "sf:TEST-SF-000032",
+      "hs:900029"
+    ],
+    [
+      "sf:TEST-SF-000033",
+      "hs:900029"
+    ],
+    [
+      "sf:TEST-SF-000034",
+      "hs:900031"
+    ],
+    [
+      "sf:TEST-SF-000035",
+      "hs:900031"
+    ],
+    [
+      "sf:TEST-SF-000038",
+      "hs:900034"
+    ],
+    [
+      "sf:TEST-SF-000040",
+      "hs:900035"
+    ],
+    [
+      "sf:TEST-SF-000048",
+      "hs:900045"
+    ],
+    [
+      "sf:TEST-SF-000049",
+      "hs:900045"
+    ]
+  ],
+  "identity_reviews": [
+    {
+      "records": [
+        "sf:TEST-SF-000040",
+        "hs:900035"
+      ],
+      "reason": "Same email, different names."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000004",
+        "hs:900045"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000004",
+        "hs:900003"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000025",
+        "hs:900017"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000033",
+        "hs:900029"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000049",
+        "hs:900045"
+      ],
+      "reason": "3 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000002",
+        "hs:900001"
+      ],
+      "reason": "Same email, different names."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000032",
+        "hs:900029"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000016",
+        "hs:900014"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000016",
+        "hs:900009"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000019",
+        "hs:900017"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000034",
+        "hs:900031"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000048",
+        "hs:900045"
+      ],
+      "reason": "3 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000010",
+        "hs:900009"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000010",
+        "hs:900014"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000012",
+        "hs:900011"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000024",
+        "hs:900022"
+      ],
+      "reason": "Possible job change."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000008",
+        "hs:900008"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000013",
+        "hs:900011"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000031",
+        "hs:900028"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000031",
+        "hs:900034"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000038",
+        "hs:900034"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000009",
+        "hs:900008"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000035",
+        "hs:900031"
+      ],
+      "reason": "2 records share details."
+    }
+  ]
+}

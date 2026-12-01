@@ -1,0 +1,65 @@
+{
+  "seed": 688013265,
+  "fictional_people": 15,
+  "summary": {
+    "New or changed rows": 29,
+    "Unchanged rows": 0,
+    "Rows absent from export": 0,
+    "New contacts": 12,
+    "Contacts with changed values": 0,
+    "New links": 22,
+    "Linked rows in this export": 22,
+    "Reused pair comparisons": 0,
+    "Identity reviews": 3,
+    "Field reviews": 2
+  },
+  "wrong_merges": [],
+  "true_pairs_not_automatically_linked": [
+    [
+      "sf:TEST-SF-000006",
+      "hs:900005"
+    ],
+    [
+      "sf:TEST-SF-000007",
+      "hs:900005"
+    ],
+    [
+      "sf:TEST-SF-000008",
+      "hs:900006"
+    ],
+    [
+      "sf:TEST-SF-000010",
+      "hs:900009"
+    ]
+  ],
+  "identity_reviews": [
+    {
+      "records": [
+        "sf:TEST-SF-000007",
+        "hs:900005"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000008",
+        "hs:900006"
+      ],
+      "reason": "Same email, different names."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000006",
+        "hs:900005"
+      ],
+      "reason": "2 records share details."
+    },
+    {
+      "records": [
+        "sf:TEST-SF-000010",
+        "hs:900009"
+      ],
+      "reason": "Possible job change."
+    }
+  ]
+}

@@ -39,7 +39,7 @@ class ReviewQueuePage(tk.Frame):
         self.tabs = ttk.Notebook(self)
         self.tabs.pack(fill="both", expand=True)
         self.panels = {}
-        for kind, label in (("identity", "Who is this?"), ("field", "Which detail?")):
+        for kind, label in (("identity", "Identity check"), ("field", "Detail finalization")):
             panel = ttk.Frame(self.tabs)
             self.tabs.add(panel, text=label)
             canvas = tk.Canvas(panel, bg=BG, highlightthickness=0)

@@ -2,6 +2,7 @@
 
 from tkinter import Canvas, Frame, Label, StringVar, ttk
 
+from .onboarding import GET_STARTED
 from .rounded_widgets import RoundedButton, RoundedCard
 from .trait_tables import TraitTable, display_value
 
@@ -16,10 +17,12 @@ BORDER = "#D8DEE9"
 
 
 class HomePage(Frame):
-    def __init__(self, parent, preview, add_files, open_review, decide):
+    def __init__(self, parent, preview, add_files, open_review, decide, onboarding,
+                 walkthrough_actions, mark):
         super().__init__(parent, background=BG)
         self.open_review = open_review
         self.decide = decide
+        self.onboarding, self.mark = onboarding, mark
         self.cases = []
         self.index = 0
         self.canvas = Canvas(self, background=BG, highlightthickness=0)
@@ -45,18 +48,21 @@ class HomePage(Frame):
         RoundedButton(actions, "Add new files", add_files, fill=BLUE, color=WHITE,
                       hover="#1B45B0").pack(side="left")
 
-        self.steps = Frame(self.body, background=BG)
-        self.steps.grid(row=1, column=0, sticky="ew", pady=(0, 14))
-        self.step_cards = []
-        for number, title, note in (
-            (1, "Add your files", "Choose both CRM exports."),
-            (2, "Check uncertain results", "Review who or what needs a decision."),
-            (3, "Review the update", "See what the sync changed."),
-        ):
-            card = self._card(self.steps)
-            self._label(card.content, f"{number}  {title}", bold=True).pack(anchor="w")
-            self._label(card.content, note, size=10, wrap=185).pack(anchor="w", pady=(3, 0))
-            self.step_cards.append(card)
+        self.setup = self._card(self.body)
+        self.setup.grid(row=1, column=0, sticky="ew", pady=(0, 14))
+        self.setup_title = StringVar(value="Get started")
+        self._label(self.setup.content, self.setup_title, bold=True).pack(anchor="w")
+        self.callout = Frame(self.setup.content, background="#EEF2FA", padx=7, pady=4)
+        self._label(self.callout, "Start here. Choose your Salesforce and HubSpot lists.", size=10,
+                    background="#EEF2FA", wrap=400).pack(side="left")
+        ttk.Button(self.callout, text="Skip", command=self.close_callout).pack(side="right")
+        self.setup_buttons = {}
+        for key, title in GET_STARTED:
+            button = ttk.Button(self.setup.content, command=walkthrough_actions[key])
+            button.pack(anchor="w", pady=(3, 0))
+            self.setup_buttons[key] = (button, title)
+        self.dismiss_setup = ttk.Button(self.setup.content, text="Dismiss",
+                                        command=lambda: self.mark("walkthrough_dismissed"))
 
         self.tiles = Frame(self.body, background=BG)
         self.tiles.grid(row=2, column=0, sticky="ew")
@@ -106,6 +112,31 @@ class HomePage(Frame):
         self.body.bind("<Configure>", self._layout, add="+")
         self._columns = None
         self.refresh(None, [])
+        self.refresh_onboarding()
+
+    def close_callout(self):
+        self.mark("first_callout_seen")
+
+    def replay_callout(self):
+        if not self.setup.winfo_manager():
+            self.setup.grid()
+        self.callout.pack(fill="x", before=next(iter(self.setup_buttons.values()))[0], pady=(4, 5))
+
+    def refresh_onboarding(self):
+        if self.onboarding.has("walkthrough_dismissed"):
+            self.setup.grid_remove()
+            return
+        self.setup.grid()
+        if self.onboarding.has("first_callout_seen"):
+            self.callout.pack_forget()
+        else:
+            self.replay_callout()
+        complete = all(self.onboarding.has(key) for key in self.setup_buttons)
+        self.setup_title.set("You're all set" if complete else "Get started")
+        for key, (button, title) in self.setup_buttons.items():
+            button.configure(text=f"✓  {title}" if self.onboarding.has(key) else f"○  {title}")
+        if complete:
+            self.dismiss_setup.pack(anchor="w", pady=(6, 0))
 
     @staticmethod
     def _label(parent, text, *, size=12, bold=False, background=WHITE, wrap=0):
@@ -123,8 +154,7 @@ class HomePage(Frame):
         if self._columns == wide:
             return
         self._columns = wide
-        for panel, cards, columns in ((self.steps, self.step_cards, 3 if wide else 1),
-                                      (self.tiles, self.tile_cards, 4 if wide else 2),
+        for panel, cards, columns in ((self.tiles, self.tile_cards, 4 if wide else 2),
                                       (self.cards, (self.review, self.waiting), 2 if wide else 1)):
             for col in range(4):
                 panel.columnconfigure(col, weight=0, uniform="")
@@ -146,9 +176,6 @@ class HomePage(Frame):
             for value in self.counts:
                 value.set("—")
             self.updated.set("Start by adding Salesforce and HubSpot files.")
-        step = 0 if metrics is None else 1 if cases else 2
-        for index, card in enumerate(self.step_cards):
-            card.set_border(BLUE if index == step else BORDER)
         self.tile_cards[-1].set_border("#FFC24B" if cases else BORDER)
         self.show_case()
 
