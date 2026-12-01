@@ -20,8 +20,13 @@ reviews, a replay with the same database, and the matching baseline results.
 
 ## Quick start
 
-Use **Python 3.11 or later** with Tkinter for the desktop app. The CLI uses
-the Python standard library. Run these commands from the repository root:
+Use **Python 3.11 or later**. The desktop app also needs Tkinter. Run
+`python -m tkinter` to check that it opens a small test window.
+[requirements.txt](requirements.txt) lists the Python dependencies. There are
+no third-party packages to install. ContactSync runs locally and requires no
+API keys or environment variables. See [.env.example](.env.example).
+
+After cloning the repo, run these commands from its root:
 
 ```powershell
 python --version
@@ -177,10 +182,11 @@ reproduce the exports. To enter the number interactively, run
 
 ### How sync works
 
-The CLI and GUI share the same Python engine. The CSV adapters preserve
-original source values. Matching rules use email, phone, name, and employer
-as evidence. Confidence labels describe rule strength. SQLite stores stable
-contact IDs, field choices, review decisions, and the audit history.
+The Tkinter desktop app and CLI share one Python sync engine. CSV adapters map
+the exports into a common contact model while keeping original source values.
+The matching engine uses email, phone, name, and employer as evidence, then
+field policies decide which details to keep or send for review. SQLite stores
+stable contact IDs, review decisions, the audit history, and sync checkpoints.
 
 The app compares row contents across full exports and reuses matching
 evidence where it still applies. A row missing from one export retains its
@@ -192,12 +198,24 @@ newest usable value, or select it automatically for a field. Opt-out always
 takes precedence. [Matching vocabulary](eval/matching_rules.json) contains
 nicknames, title variants, and shared inbox patterns.
 
+### Assumptions and trade-offs
+
+| Decision | Assumption and trade-off |
+| --- | --- |
+| Full CSV snapshots | Each CRM supplies a stable record ID. A missing row may be temporary, so its saved link is retained. |
+| Rule-based matching | Confidence labels describe the strength of matching rules. Sending weak or conflicting evidence to review reduces the risk of incorrect merges and leaves some true matches for a reviewer. |
+| Field-level review | Two sources can each hold valid details. The app fills blanks and handles equivalent spellings automatically, while conflicting values can need a person to decide. |
+| Local SQLite and preview | A local database keeps setup simple and supports transactional saves. Preview runs on a temporary copy, which adds work before applying changes. |
+
 ### Scope and limitations
 
-ContactSync imports contact CSVs and writes locally. Live CRM connections,
-scheduled sync, company and opportunity sync, and write-back would be
-separate integration work. The synthetic results measure the cases in this
-repo. Production accuracy and performance on large exports need broader tests.
+ContactSync imports the two supported contact CSV formats and writes locally.
+The synthetic results cover the cases in this repo. Production accuracy and
+performance on large exports need broader tests.
+
+With more time, I’d test larger datasets and measure review workload before
+adding live CRM connectors, scheduled sync, and write-back with conflict
+handling. Company and opportunity sync would be a separate extension.
 
 ## AI usage
 

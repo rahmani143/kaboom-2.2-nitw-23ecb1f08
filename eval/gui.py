@@ -841,7 +841,7 @@ class SyncWindow:
             log_sources[log_row] = [record.uid for record in (*sf, *hs)]
             details = []
             if identity_review:
-                details.append("Identity — see To be reviewed.")
+                details.append("Identity — see Needs your check.")
             details.extend(f"{FIELD_LABELS[d.field]} — {d.reason}" for d in pending)
             if not details:
                 details.append("No pending issues.")
@@ -973,7 +973,7 @@ class SyncWindow:
             f"{result.identity_review_count} identity reviews · {result.field_review_count} field reviews\n"
             f"{result.changed_rows} new or changed rows · {result.unchanged_rows} unchanged · "
             f"{result.omitted_rows} absent · {result.reused_pairs} pair scores reused\n"
-            + ("Next: open To be reviewed." if result.identity_review_count or result.field_review_count
+            + ("Next: open Needs your check." if result.identity_review_count or result.field_review_count
                else "Next: check Run summary.")
         )
 
