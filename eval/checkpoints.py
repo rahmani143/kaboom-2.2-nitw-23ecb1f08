@@ -15,13 +15,13 @@ def _digest(value):
 class Checkpoint:
     sources: dict
     changed: frozenset[str]
-    removed: int
+    omitted: frozenset[str]
     pair_cache: dict
     shared_emails: set[str]
     shared_phones: set[str]
 
 
-RULE_VERSION = _digest({"version": 2, "rules": rules})
+RULE_VERSION = _digest({"version": 3, "rules": rules})
 
 
 def load_checkpoint(connection, salesforce, hubspot):
@@ -46,7 +46,7 @@ def load_checkpoint(connection, salesforce, hubspot):
     }
     sources = {}
     changed = set()
-    removed = 0
+    omitted = set()
     for source, records in (("sf", salesforce), ("hs", hubspot)):
         current = {
             record.uid: _digest([
@@ -57,7 +57,7 @@ def load_checkpoint(connection, salesforce, hubspot):
         }
         old = previous.get(source, {})
         changed.update(uid for uid, fingerprint in current.items() if old.get(uid) != fingerprint)
-        removed += len(old.keys() - current.keys())
+        omitted.update(old.keys() - current.keys())
         sources[source] = current
 
     saved = connection.execute(
@@ -65,10 +65,10 @@ def load_checkpoint(connection, salesforce, hubspot):
         "WHERE id = 1 AND rule_version = ?", (RULE_VERSION,)
     ).fetchone()
     if saved is None:
-        return Checkpoint(sources, frozenset(changed), removed, {}, set(), set())
+        return Checkpoint(sources, frozenset(changed), frozenset(omitted), {}, set(), set())
     cache, emails, phones = map(json.loads, saved)
     return Checkpoint(
-        sources, frozenset(changed), removed,
+        sources, frozenset(changed), frozenset(omitted),
         {(sf_id, hs_id): evidence for sf_id, hs_id, evidence in cache},
         set(emails), set(phones),
     )

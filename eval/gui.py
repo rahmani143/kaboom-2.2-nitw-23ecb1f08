@@ -5,38 +5,90 @@ import sqlite3
 import tkinter as tk
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
+from .activity_gui import ActivityPage
 from .contact_review_gui import FIELD_LABELS, open_contact_review
-from .evaluation import evaluate
+from .decision_log import read_entries
+from .evaluation import evaluate_report
 from .evaluation_gui import open_evaluation_results
+from .group_review_gui import open_group_review, open_pair_review
+from .gui_copy import add_table_copy_actions, install_copy_controls, show_menu
+from .gui_help import TAB_GUIDE, HoverHelp, open_guide
+from .home_gui import BG, BLUE, NAV, WHITE, HomePage
+from .json_export_gui import json_export_controls
 from .links import IdentityReview, IdentitySplit, sync_links
-from .preview import preview_sync
-from .preview_gui import open_preview
+from .normalize import company_tokens, fold, norm_email, norm_phone
+from .preview import preview_plan
+from .preview_gui import PreviewPage
 from .records import load_run
+from .review_queue_gui import QueueReview, ReviewQueuePage
+from .rounded_widgets import RoundedButton, RoundedCard
+from .trait_tables import TraitTable, comparison_rows, display_value, record_export, record_heading
 
 
 class SyncWindow:
     def __init__(self, root):
         self.root = root
+        install_copy_controls(root)
+        self.hover_help = HoverHelp(root)
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.details = {}
         self.review_rows = {}
+        self.group_rows = {}
+        self.log_review_targets = {}
         self.bases = {}
         self.basis_rows = {}
         self.review_context = None
+        self.active_run_id = None
+        self.pending_preview = None
         self.busy = False
-        root.title("CRM Contact Sync")
-        root.geometry("1080x700")
+        root.title("ContactSync")
+        root.geometry("1280x820")
         root.minsize(780, 500)
         root.protocol("WM_DELETE_WINDOW", self.close)
 
-        frame = ttk.Frame(root, padding=16)
-        frame.pack(fill="both", expand=True)
+        shell = tk.Frame(root, background=BG)
+        shell.pack(fill="both", expand=True)
+        shell.columnconfigure(1, weight=1)
+        shell.rowconfigure(0, weight=1)
+        sidebar = tk.Frame(shell, background=NAV, width=220, padx=14, pady=18)
+        sidebar.grid(row=0, column=0, sticky="ns")
+        sidebar.pack_propagate(False)
+        tk.Label(sidebar, text="ContactSync", bg=NAV, fg=WHITE,
+                 font=("Segoe UI", 16, "bold")).pack(anchor="w", pady=(0, 16))
+        self.nav = {}
+        self.sections = {}
+        for label in ("Home", "People", "Needs your check", "What changed", "Add files"):
+            button = RoundedButton(sidebar, label, lambda name=label: self.show_page(name),
+                                   fill=NAV, color=WHITE, hover="#29416D", anchor="w")
+            button.pack(fill="x", pady=2)
+            self.nav[label] = button
+        sidebar_help = RoundedCard(sidebar, fill="#1E2E50", border="#34496C")
+        sidebar_help.pack(fill="x", side="bottom")
+        tk.Label(sidebar_help.content, text="New here? Follow the steps on Home. Changes stay in this app.",
+                 bg="#1E2E50", fg="#E5EDFA", wraplength=160, justify="left",
+                 anchor="w").pack(fill="x")
+        ttk.Button(sidebar_help.content, text="How to use",
+                   command=lambda: open_guide(root, self.show_page)).pack(fill="x", pady=(8, 0))
+        self.home = HomePage(shell, self.start_preview, lambda: self.show_page("Add files"),
+                             self.open_review_case, self.decide_home_case)
+        self.home.grid(row=0, column=1, sticky="nsew")
+        self.activity = ActivityPage(shell, self.open_last_summary, self.open_activity_review)
+        self.activity.grid(row=0, column=1, sticky="nsew")
+        self.review_queue = ReviewQueuePage(shell, self.open_review_case, lambda: self.show_page("Add files"),
+                                            self.hover_help.explain)
+        self.review_queue.grid(row=0, column=1, sticky="nsew")
+        self.preview_page = PreviewPage(shell, self.apply_preview, self.cancel_preview)
+        self.preview_page.grid(row=0, column=1, sticky="nsew")
+        frame = ttk.Frame(shell, padding=16)
+        self.workspace = frame
+        frame.grid(row=0, column=1, sticky="nsew")
         frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(3, weight=1)
+        frame.rowconfigure(4, weight=1)
         ttk.Label(frame, text="CRM Contact Sync", font=("Segoe UI", 19, "bold")).grid(
             row=0, column=0, sticky="w", pady=(0, 12)
         )
@@ -58,28 +110,62 @@ class SyncWindow:
         actions.grid(row=2, column=0, sticky="ew", pady=12)
         self.load_button = ttk.Button(actions, text="Load exports", command=lambda: self.start(False))
         self.sync_button = ttk.Button(actions, text="Run sync", command=lambda: self.start(True))
-        self.preview_button = ttk.Button(actions, text="Dry run", command=self.start_preview)
+        self.preview_button = ttk.Button(actions, text="Preview", command=self.start_preview)
         self.evaluation_button = ttk.Button(actions, text="Run evaluation", command=self.start_evaluation)
         self.load_button.pack(side="left", padx=(0, 8))
         self.sync_button.pack(side="left", padx=(0, 8))
         self.preview_button.pack(side="left", padx=(0, 8))
         self.evaluation_button.pack(side="left", padx=(0, 12))
-        self.status = tk.StringVar(value="Load exports to inspect their field mappings.")
-        ttk.Label(actions, textvariable=self.status, wraplength=650).pack(side="left", fill="x", expand=True)
+        help_button = ttk.Button(actions, text="How to use", command=lambda: open_guide(root, self.show_page))
+        help_button.pack(side="right")
+        for button, explanation in (
+            (self.load_button, "Inspect the two CSVs."),
+            (self.sync_button, "Save links and field decisions to the selected database."),
+            (self.preview_button, "Preview links, changes, and reviews."),
+            (self.evaluation_button, "Run the synthetic tests in temporary databases."),
+            (help_button, "See where to start and how to use each tab."),
+        ):
+            self.hover_help.explain(button, explanation)
+        self.status = tk.StringVar(value="Start with Preview, or Load exports to inspect the CSVs.")
+        ttk.Label(actions, textvariable=self.status, wraplength=490).pack(side="left", fill="x", expand=True)
+        self.tab_guide = tk.StringVar()
+        ttk.Label(frame, textvariable=self.tab_guide, foreground="#405164", wraplength=740).grid(
+            row=3, column=0, sticky="w", pady=(0, 5)
+        )
 
         self.results_panes = ttk.Panedwindow(frame, orient=tk.VERTICAL)
-        self.results_panes.grid(row=3, column=0, sticky="nsew")
+        self.results_panes.grid(row=4, column=0, sticky="nsew")
+        self.results_panes.bind("<B1-Motion>", self.schedule_contact_height_check, add="+")
+        self.results_panes.bind("<ButtonRelease-1>", self.schedule_contact_height_check, add="+")
+        self.results_panes.bind("<Configure>", self.schedule_contact_height_check, add="+")
         self.tabs = ttk.Notebook(self.results_panes)
         self.results_panes.add(self.tabs, weight=3)
         self.records = self.table("Mapped records", ("Source record", "Name", "Email", "Title", "Company"))
-        self.links = self.table("Contacts by person", ("Person", "Salesforce IDs", "HubSpot IDs", "This run"))
-        self.reviews = self.table("To be reviewed", ("Person or Salesforce ID", "Field or HubSpot ID",
-                                                     "Confidence or type", "Rule or reason"))
-        self.log = self.table("Decision log", ("Person or pair", "Decision", "Status", "Details"))
+        self.links = self.table("Contacts by person", ("Person", "Salesforce IDs", "HubSpot IDs"))
+        self.reviews = self.table("To be reviewed", ("What to check", "Type", "Details"))
+        self.reviews.configure(show="tree headings")
+        self.reviews.heading("#0", text="Person")
+        self.reviews.column("#0", width=230, minwidth=180)
+        self.reviews.column("Details", width=270)
+        self.reviews.tag_configure("section", background="#F0F4F9", font=("Segoe UI", 10, "bold"))
+        self.add_status_legend(self.reviews, (
+            ("pair_review", "Pair review", "#FFF1C2", "#674600"),
+            ("group_review", "Group review", "#EEE7FC", "#4E3477"),
+            ("field_review", "Field review", "#E3F0FF", "#194A75"),
+        ))
+        self.log = self.table("Decision log", ("Name", "Decision", "Status", "Details"))
+        self.log.bind("<Double-1>", self.open_log_review)
+        self.log.bind("<Return>", self.open_log_review)
+        self.style_decision_log()
         self.summary = self.table("Run summary", ("Metric", "Count"))
+        self.sections = {
+            "People": self.links, "Needs your check": self.reviews,
+            "What changed": self.log, "Add files": self.records,
+        }
         for table in (self.links, self.log, self.reviews):
             table.bind("<Button-3>", lambda event, target=table: self.basis_menu(event, target))
-        self.reviews.bind("<Double-1>", self.open_field_review)
+        self.reviews.bind("<Double-1>", self.open_pending_review)
+        self.reviews.bind("<Return>", self.open_pending_review)
         details_panel = ttk.Frame(self.results_panes, padding=(0, 4, 0, 0))
         self.results_panes.add(details_panel, weight=2)
         details_panel.rowconfigure(0, weight=1)
@@ -87,37 +173,118 @@ class SyncWindow:
         self.detail = ScrolledText(details_panel, height=10, wrap="word", state="disabled",
                                    font=("Consolas", 10))
         self.detail.grid(row=0, column=0, sticky="nsew")
+        self.record_detail = TraitTable(details_panel, ("Field", "Value"))
+        self.record_detail.grid(row=0, column=0, sticky="nsew")
+        self.record_detail.grid_remove()
         self.comparison = ttk.Frame(details_panel)
         self.comparison.grid(row=0, column=0, sticky="nsew")
-        self.comparison.rowconfigure(1, weight=1)
+        self.comparison.rowconfigure(2, weight=1)
         self.comparison.columnconfigure(0, weight=1)
         self.contact_id = ttk.Label(self.comparison)
         self.contact_id.grid(row=0, column=0, sticky="w")
+        self.pane_controls = ttk.Frame(self.comparison)
+        self.pane_controls.grid(row=1, column=0, sticky="w", pady=(2, 5))
         self.contact_panes = ttk.Panedwindow(self.comparison, orient=tk.HORIZONTAL)
-        self.contact_panes.grid(row=1, column=0, sticky="nsew")
+        self.contact_panes.grid(row=2, column=0, sticky="nsew")
+        self.contact_panels = {}
         self.reset_contact_sizes = True
-        self.contact_panes.bind("<Configure>", self.reset_contact_layout)
         self.source_details = {}
         self.source_details["sf"] = self.add_contact_pane("Salesforce")
         self.source_details["hs"] = self.add_contact_pane("HubSpot")
-        self.resolution = self.add_contact_pane("Proposed values")
+        self.resolution = self.add_contact_pane("Proposed values", ("Field", "Value", "Status", "Source", "Reason"))
         self.comparison.grid_remove()
-        self.review_actions = ttk.Frame(frame)
-        self.review_actions.grid(row=4, column=0, sticky="w", pady=(8, 0))
-        self.add_review_button("They are different people", "#B42318", False)
-        self.add_review_button("They are the same person", "#157348", True)
-        self.review_actions.grid_remove()
         self.tabs.bind("<<NotebookTabChanged>>", lambda event: self.show_detail())
+        self.tab_guide.set(TAB_GUIDE["Mapped records"])
         self.root.after_idle(self.reset_layout)
+        self.show_page("Home")
 
-    def add_contact_pane(self, title):
+    def show_page(self, page):
+        if self.pending_preview is not None and self.busy:
+            return
+        self.pending_preview = None
+        self.current_page = page
+        self.preview_page.grid_remove()
+        self.review_queue.grid_remove()
+        for label, button in self.nav.items():
+            button.set_fill(BLUE if label == page else NAV)
+        self.activity.grid_remove()
+        if page == "Home":
+            self.workspace.grid_remove()
+            self.home.grid()
+        elif page == "What changed":
+            self.home.grid_remove()
+            self.workspace.grid_remove()
+            try:
+                database = self.database.get().strip()
+                self.activity.load(read_entries(database) if database else [])
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                self.activity.load([])
+                self.activity.notice.set(f"Could not read the decision history. {exc}")
+            self.activity.grid()
+        elif page == "Needs your check":
+            self.home.grid_remove()
+            self.workspace.grid_remove()
+            self.review_queue.grid()
+        else:
+            self.home.grid_remove()
+            self.workspace.grid()
+            self.tabs.select(self.sections[page].master)
+
+    def open_last_summary(self):
+        self.activity.grid_remove()
+        self.workspace.grid()
+        self.tabs.select(self.summary.master)
+
+    def open_activity_review(self, entry):
+        if self.busy or entry["run_id"] != self.active_run_id:
+            self.activity.notice.set("This is past history. Run sync and open the latest review.")
+            return
+        target = None
+        if entry["kind"] == "field":
+            target = next((row for (table, row), basis in self.basis_rows.items()
+                           if table is self.reviews and basis == (entry["contact_id"], entry["field"])), None)
+        else:
+            source_ids = set(entry["source_ids"])
+            target = next((row for row, payload in self.group_rows.items()
+                           if source_ids <= {record.uid for record in payload[0]}), None)
+            if target is None:
+                target = next((row for row, decision in self.review_rows.items() if source_ids == {
+                    uid for uid in (decision.sf_id, decision.hs_id) if uid
+                }), None)
+        if target is None:
+            self.activity.notice.set("This review is no longer waiting.")
+            return
+        self.show_page("Needs your check")
+        self.review_queue.focus_review(target)
+
+    def add_contact_pane(self, title, columns=("Field", "Value")):
         panel = ttk.Frame(self.contact_panes, padding=(4, 0))
-        self.contact_panes.add(panel, weight=1)
+        visible = tk.BooleanVar(value=False)
+        self.contact_panels[title] = (panel, visible)
+        ttk.Checkbutton(self.pane_controls, text=title, variable=visible,
+                        command=lambda: self.toggle_contact_pane(title)).pack(side="left", padx=(0, 12))
         ttk.Label(panel, text=title).pack(anchor="w")
-        pane = ScrolledText(panel, width=1, height=10, wrap="word",
-                            state="disabled", font=("Consolas", 10))
+        pane = TraitTable(panel, columns)
         pane.pack(fill="both", expand=True)
         return pane
+
+    def toggle_contact_pane(self, title):
+        panel, visible = self.contact_panels[title]
+        if visible.get():
+            position = 0
+            for label, (_, enabled) in self.contact_panels.items():
+                if label == title:
+                    break
+                position += enabled.get()
+            if position == len(self.contact_panes.panes()):
+                self.contact_panes.add(panel, weight=1)
+            else:
+                self.contact_panes.insert(position, panel, weight=1)
+        else:
+            self.contact_panes.forget(panel)
+        self.reset_contact_sizes = True
+        self.root.after_idle(self.reset_contact_layout)
+        self.schedule_contact_height_check()
 
     def reset_layout(self):
         self.results_panes.sashpos(0, self.results_panes.winfo_height() * 3 // 5)
@@ -125,27 +292,28 @@ class SyncWindow:
         self.reset_contact_layout()
 
     def reset_contact_layout(self, event=None):
+        if not self.reset_contact_sizes or not self.contact_panes.winfo_ismapped():
+            return
+        self.reset_contact_sizes = False
+        # Tk must finish mapping newly added panes before moving their dividers.
+        self.contact_panes.update_idletasks()
         width = self.contact_panes.winfo_width()
-        if self.reset_contact_sizes and self.contact_panes.winfo_ismapped() and width > 1:
-            self.contact_panes.sashpos(1, 2 * width // 3)
-            self.contact_panes.sashpos(0, width // 3)
-            self.contact_panes.sashpos(1, 2 * width // 3)
-            self.reset_contact_sizes = False
+        count = len(self.contact_panes.panes())
+        for index in range(count - 1):
+            self.contact_panes.sashpos(index, width * (index + 1) // count)
+        for index in reversed(range(count - 1)):
+            self.contact_panes.sashpos(index, width * (index + 1) // count)
 
-    def add_review_button(self, label, color, same_person):
-        button = tk.Canvas(self.review_actions, width=208, height=36, cursor="hand2",
-                           takefocus=True, highlightthickness=0,
-                           background=ttk.Style().lookup("TFrame", "background"))
-        button.pack(side="left", padx=(0, 8))
-        button.create_oval(2, 2, 34, 34, fill=color, outline=color)
-        button.create_rectangle(18, 2, 190, 34, fill=color, outline=color)
-        button.create_oval(174, 2, 206, 34, fill=color, outline=color)
-        button.create_text(104, 18, text=label, fill="white", font=("Segoe UI", 10, "bold"))
-        focus = button.create_rectangle(0, 0, 207, 35, outline="#1D4ED8", width=2, state="hidden")
-        button.bind("<FocusIn>", lambda event: button.itemconfigure(focus, state="normal"))
-        button.bind("<FocusOut>", lambda event: button.itemconfigure(focus, state="hidden"))
-        for event in ("<Button-1>", "<Return>", "<space>"):
-            button.bind(event, lambda event: self.resolve_review(same_person))
+    def schedule_contact_height_check(self, event=None):
+        self.root.after_idle(self.keep_contact_details_visible)
+
+    def keep_contact_details_visible(self):
+        if not self.comparison.winfo_ismapped() or not self.contact_panes.panes():
+            return
+        height = self.results_panes.winfo_height()
+        max_sash = max(height - 150, height // 2)
+        if self.results_panes.sashpos(0) > max_sash:
+            self.results_panes.sashpos(0, max_sash)
 
     def table(self, title, columns):
         panel = ttk.Frame(self.tabs, padding=4)
@@ -161,6 +329,27 @@ class SyncWindow:
         table.bind("<<TreeviewSelect>>", lambda event: self.show_detail())
         self.details[table] = {}
         return table
+
+    def style_decision_log(self):
+        style = ttk.Style(self.root)
+        style.configure("DecisionLog.Treeview", rowheight=25)
+        self.log.configure(style="DecisionLog.Treeview")
+        for column, width in (("Name", 175), ("Decision", 120), ("Status", 125), ("Details", 440)):
+            self.log.column(column, width=width, stretch=column == "Details")
+
+        self.add_status_legend(self.log, (
+            ("resolved", "Complete", "#E4F5E9", "#175C35"),
+            ("needs_review", "Needs review", "#FFF1C2", "#674600"),
+        ))
+
+    @staticmethod
+    def add_status_legend(table, entries):
+        legend = ttk.Frame(table.master)
+        legend.pack(side="top", anchor="w", before=table, pady=(0, 6))
+        for tag, label, background, foreground in entries:
+            table.tag_configure(tag, background=background, foreground=foreground)
+            tk.Label(legend, text=label, background=background, foreground=foreground,
+                     padx=8, pady=2).pack(side="left", padx=(0, 6))
 
     def choose_exports(self):
         value = filedialog.askdirectory(parent=self.root)
@@ -184,19 +373,17 @@ class SyncWindow:
         future = self.worker.submit(self.run, exports, database if persist else None)
         self.wait_for_run(future, database if persist else None)
 
-    def wait_for_run(self, future, database, review=None, field_review=None, split=None):
+    def wait_for_run(self, future, database, review=None, field_review=None, split=None, grouping=None):
         self.set_busy(True)
-        self.root.after(50, self.finish, future, database, review, field_review, split)
+        self.root.after(50, self.finish, future, database, review, field_review, split, grouping)
 
     def set_busy(self, busy):
         self.busy = busy
         for button in (self.load_button, self.sync_button, self.preview_button, self.evaluation_button):
             button.state(["disabled" if busy else "!disabled"])
-        if busy:
-            self.review_actions.grid_remove()
 
     def start_evaluation(self):
-        self.start_report("Evaluation", evaluate, open_evaluation_results)
+        self.start_report("Evaluation", evaluate_report, open_evaluation_results)
 
     def start_preview(self):
         exports = self.exports.get().strip()
@@ -204,7 +391,39 @@ class SyncWindow:
         if not exports or not database:
             self.status.set("Select an export folder and a database path for the preview.")
             return
-        self.start_report("Dry run", lambda: preview_sync(database, *load_run(exports)), open_preview)
+        database = Path(database).resolve()
+        origin = self.current_page
+
+        def prepare():
+            salesforce, hubspot = load_run(exports)
+            summary, rows, revision = preview_plan(database, salesforce, hubspot)
+            return summary, rows, revision, salesforce, hubspot
+
+        def display(root, report):
+            summary, rows, revision, salesforce, hubspot = report
+            self.pending_preview = (database, salesforce, hubspot, revision, origin)
+            self.home.grid_remove()
+            self.workspace.grid_remove()
+            self.activity.grid_remove()
+            self.review_queue.grid_remove()
+            self.preview_page.load(summary, rows)
+            self.preview_page.grid()
+
+        self.start_report("Preview", prepare, display)
+
+    def cancel_preview(self):
+        if self.pending_preview is not None and not self.busy:
+            self.show_page(self.pending_preview[-1])
+
+    def apply_preview(self):
+        if self.pending_preview is None or self.busy:
+            return
+        database, salesforce, hubspot, revision, _ = self.pending_preview
+        self.preview_page.notice.set("Applying the previewed changes…")
+        future = self.worker.submit(lambda: (
+            salesforce, hubspot, sync_links(database, salesforce, hubspot, expected_preview=revision)
+        ))
+        self.wait_for_run(future, database)
 
     def start_report(self, title, run, display):
         if self.busy:
@@ -229,12 +448,13 @@ class SyncWindow:
             return
         display(self.root, report)
 
-    def resolve_review(self, same_person):
-        selected = self.reviews.selection()
-        if self.busy or not selected or self.review_context is None:
+    def resolve_review(self, decision, same_person):
+        if self.busy or self.review_context is None:
             return
-        decision = self.review_rows.get(selected[0])
-        if decision is None or not decision.sf_id or not decision.hs_id:
+        if decision.rule == "saved_evidence_shared" and not same_person:
+            contact_id = next(contact_id for contact_id, basis in self.bases.items()
+                              if decision.sf_id in basis["all_available_records"])
+            self.show_split(contact_id)
             return
         database, salesforce, hubspot = self.review_context
         review = IdentityReview(decision.sf_id, decision.hs_id, same_person)
@@ -250,21 +470,26 @@ class SyncWindow:
         result = sync_links(database, salesforce, hubspot) if database is not None else None
         return salesforce, hubspot, result
 
-    def finish(self, future, database, review, field_review, split):
+    def finish(self, future, database, review, field_review, split, grouping):
         if not future.done():
-            self.root.after(50, self.finish, future, database, review, field_review, split)
+            self.root.after(50, self.finish, future, database, review, field_review, split, grouping)
             return
         self.set_busy(False)
         try:
             salesforce, hubspot, result = future.result()
         except (OSError, ValueError, sqlite3.Error) as exc:
             self.status.set(str(exc))
+            if self.pending_preview is not None:
+                self.preview_page.notice.set(str(exc))
             self.show_detail()
             return
 
         self.review_context = (database, salesforce, hubspot) if result is not None else None
+        self.active_run_id = result.run_id if result is not None else None
         self.root.after_idle(self.reset_layout)
         self.review_rows.clear()
+        self.group_rows.clear()
+        self.log_review_targets.clear()
         self.bases.clear()
         self.basis_rows.clear()
         for table, details in self.details.items():
@@ -276,15 +501,26 @@ class SyncWindow:
                 record.uid, f"{record.first} {record.last}".strip(), record.email,
                 record.title, record.company,
             ))
-            raw = json.dumps(dict(record.raw), indent=2, ensure_ascii=False)
-            self.details[self.records][row] = f"Modified in UTC: {record.modified.isoformat()}\n\n{raw}"
+            self.details[self.records][row] = record
 
         if result is None:
+            self.home.refresh(None, [])
+            self.review_queue.load([], loaded=False)
+            self.nav["Needs your check"].set_text("Needs your check")
             self.tabs.select(0)
-            self.status.set(f"Loaded {len(salesforce)} Salesforce and {len(hubspot)} HubSpot records.")
+            self.status.set(f"Loaded {len(salesforce)} Salesforce and {len(hubspot)} HubSpot records. "
+                            "Next: Preview or Run sync.")
             return
         groups = defaultdict(lambda: defaultdict(list))
+        merging_section = self.reviews.insert("", "end", text="Person merging review",
+                                              open=True, tags=("section",))
+        field_section = self.reviews.insert("", "end", text="Person field review",
+                                            open=True, tags=("section",))
         logged_fields = defaultdict(dict)
+        log_sources = {}
+        pending_by_source = defaultdict(list)
+        identity_rows = set()
+        identity_pending = result.source_ids_in_review
         for entry in result.log_entries:
             if entry["kind"] == "field":
                 logged_fields[entry["contact_id"]][entry["field"]] = {
@@ -300,11 +536,9 @@ class SyncWindow:
             sf, hs = sources.get("sf", ()), sources.get("hs", ())
             person = (sf or hs)[0]
             name = f"{person.first} {person.last}".strip() or person.uid
-            new_links = sum(record.uid in result.new_source_ids for record in (*sf, *hs))
-            status = f"{new_links} new" if new_links else "Reused"
             row = self.links.insert("", "end", values=(
                 name, ", ".join(record.source_id for record in sf),
-                ", ".join(record.source_id for record in hs), status
+                ", ".join(record.source_id for record in hs),
             ))
             self.details[self.links][row] = (contact_id, sources, result.fields_by_contact[contact_id])
             self.basis_rows[self.links, row] = (contact_id, None)
@@ -317,47 +551,119 @@ class SyncWindow:
                 "all_available_records": available, "fields": logged_fields[contact_id],
             }
             decisions = result.fields_by_contact[contact_id]
-            pending = [decision for decision in decisions if decision.needs_review]
-            log_row = self.log.insert("", "end", values=(
-                name, "Contact fields", f"{len(pending)} fields to review",
-                ", ".join(FIELD_LABELS[d.field] for d in pending) or "No fields need review"
+            pending = [d for d in decisions if d.needs_review]
+            identity_review = any(record.uid in identity_pending for record in (*sf, *hs))
+            issues = [FIELD_LABELS[d.field] for d in pending]
+            if identity_review:
+                issues.insert(0, "Identity")
+            log_row = self.log.insert("", "end", tags=("needs_review" if issues else "resolved",), values=(
+                name, "Contact fields", "Needs review" if issues else "Complete",
+                ", ".join(issues) if issues else "No pending issues"
             ))
             self.basis_rows[self.log, log_row] = (contact_id, None)
-            self.details[self.log][log_row] = "\n".join(
-                ["Fields that need an admin decision:", *
-                 (f"{FIELD_LABELS[d.field]} — {d.reason}" for d in pending),
-                 "", "Right-click the person to compare and choose values.", f"Run ID: {result.run_id}"]
-                if pending else ["No fields need review.", f"Run ID: {result.run_id}"]
-            )
+            log_sources[log_row] = [record.uid for record in (*sf, *hs)]
+            details = []
+            if identity_review:
+                details.append("Identity — see To be reviewed.")
+            details.extend(f"{FIELD_LABELS[d.field]} — {d.reason}" for d in pending)
+            if not details:
+                details.append("No pending issues.")
+            self.details[self.log][log_row] = "\n".join([
+                *details, "", "Double-click to open a pending review." if issues
+                else "Right-click to compare source values.", f"Run ID: {result.run_id}",
+            ])
             for decision in decisions:
                 if decision.needs_review:
-                    field_row = self.reviews.insert("", "end", values=(
-                        name, decision.field, "Field review", decision.reason
+                    field_row = self.reviews.insert(field_section, "end", text=name, tags=("field_review",), values=(
+                        FIELD_LABELS[decision.field], "Field review", decision.reason
                     ))
                     self.basis_rows[self.reviews, field_row] = (contact_id, decision.field)
+                    for uid in log_sources[log_row]:
+                        pending_by_source[uid].append(field_row)
                     self.details[self.reviews][field_row] = (
                         f"{decision.reason}\n\nDouble-click to review the available source values."
                     )
-        for decision in result.reviews:
-            row = self.reviews.insert("", "end", values=(
-                decision.sf_id or "", decision.hs_id or "", decision.confidence, decision.rule
+        input_records = {record.uid: record for record in salesforce + hubspot}
+        input_names = {uid: f"{record.first} {record.last}".strip()
+                       for uid, record in input_records.items()}
+        grouped = {uid for group in result.review_groups for uid in group}
+        for members in result.review_groups:
+            records = [input_records[uid] for uid in members]
+            decisions = [d for d in result.reviews if d.sf_id in members or d.hs_id in members]
+            names = dict.fromkeys(f"{record.first} {record.last}".strip() or record.uid for record in records)
+            row = self.reviews.insert(merging_section, "end", text=" / ".join(names),
+                                      tags=("group_review",), values=(
+                f"{len(members)} CRM records", "Group review", "Double-click to group records"
             ))
-            self.details[self.reviews][row] = "\n".join([decision.reason, "", *decision.evidence])
+            self.group_rows[row] = (records, result.links, decisions)
+            identity_rows.add(row)
+            for uid in members:
+                pending_by_source[uid].append(row)
+            self.details[self.reviews][row] = "\n".join([*members, "", "Double-click to review the whole group."])
+        for decision in result.reviews:
+            if decision.sf_id in grouped or decision.hs_id in grouped:
+                continue
+            source_ids = [uid for uid in (decision.sf_id, decision.hs_id) if uid]
+            name = next((input_names[uid] for uid in source_ids if input_names.get(uid)), "Unknown name")
+            row = self.reviews.insert(merging_section, "end", text=name, tags=("pair_review",), values=(
+                " / ".join(source_ids), "Pair review" if len(source_ids) == 2 else "Record review", decision.reason
+            ))
+            self.details[self.reviews][row] = "\n".join([
+                decision.reason, "", *decision.evidence,
+                *(["", "Double-click to compare both CRM records."] if decision.sf_id and decision.hs_id else []),
+            ])
             self.review_rows[row] = decision
+            identity_rows.add(row)
+            for uid in (decision.sf_id, decision.hs_id):
+                if uid:
+                    pending_by_source[uid].append(row)
         for entry in result.log_entries:
             if entry["kind"] == "field":
                 continue
-            row = self.log.insert("", "end", values=(
-                entry.get("person") or " / ".join(entry["source_ids"]),
-                entry.get("field", "Identity"), entry["status"], entry["reason"],
+            source_ids = sorted(entry["source_ids"], key=lambda uid: not uid.startswith("sf:"))
+            name = next((input_names[uid] for uid in source_ids if input_names.get(uid)), "Unknown name")
+            status = entry["status"]
+            row = self.log.insert("", "end", tags=("needs_review" if status == "needs review" else "resolved",), values=(
+                name,
+                "Identity", status.capitalize(), entry["reason"],
             ))
             self.details[self.log][row] = (
                 f"Run ID: {result.run_id}\n\n" + json.dumps(entry, indent=2, ensure_ascii=False)
             )
+            log_sources[row] = source_ids
+        for log_row, source_ids in log_sources.items():
+            overlap = defaultdict(int)
+            for uid in source_ids:
+                for review_row in pending_by_source[uid]:
+                    overlap[review_row] += 1
+            if overlap:
+                self.log_review_targets[log_row] = max(
+                    overlap, key=lambda row: (row in identity_rows, overlap[row])
+                )
         for label, count in result.summary().items():
             row = self.summary.insert("", "end", values=(label, count))
-            self.details[self.summary][row] = f"Run ID: {result.run_id}"
-        self.tabs.select(2 if field_review or (review and not review.same_person) else 1)
+            lines = [f"Run ID: {result.run_id}"]
+            if label == "Rows absent from export":
+                if result.omitted_source_ids:
+                    lines = ["Missing since the previous run. Saved links are kept.",
+                             *sorted(result.omitted_source_ids), "", *lines]
+                else:
+                    lines.insert(0, "No rows went missing since the previous run.")
+            self.details[self.summary][row] = "\n".join(lines)
+        rate_help = {
+            "Identity review rate": "CRM records in identity review out of all CRM records in this run.",
+            "Field review rate": "Fields needing review out of all fields checked across resolved contacts.",
+        }
+        for label, (pending, total) in result.review_rates().items():
+            row = self.summary.insert("", "end", values=(label, f"{pending} of {total}"))
+            self.details[self.summary][row] = f"{rate_help[label]}\n\nRun ID: {result.run_id}"
+        self.refresh_home(result, input_records)
+        if grouping or field_review or (review and not review.same_person):
+            self.show_page("Needs your check")
+        elif review or split:
+            self.show_page("People")
+        else:
+            self.show_page("Home")
         rows = self.links.get_children()
         if rows:
             paired = next((row for row in rows if len(self.details[self.links][row][1]) == 2), rows[0])
@@ -374,20 +680,24 @@ class SyncWindow:
             prefix = "Saved as same person. " if review.same_person else "Saved as different people. "
         if split is not None:
             prefix = "Moved record to a separate contact. "
+        if grouping:
+            prefix = "Saved contact grouping. "
         if field_review:
             prefix = "Saved field choices. "
-            affected = next((row for row in self.reviews.get_children()
+            affected = next((row for row in self.reviews.get_children(field_section)
                              if self.basis_rows.get((self.reviews, row)) ==
                              (field_review.contact_id, field_review.field)), None)
             if affected:
                 self.reviews.selection_set(affected)
                 self.reviews.see(affected)
-        field_count = sum(d.needs_review for fields in result.fields_by_contact.values() for d in fields)
+                self.review_queue.focus_review(affected)
         self.status.set(
             f"{prefix}{result.created_contacts} new contacts · {result.created_links} new links · "
-            f"{len(result.reviews)} identity reviews · {field_count} field reviews\n"
+            f"{result.identity_review_count} identity reviews · {result.field_review_count} field reviews\n"
             f"{result.changed_rows} new or changed rows · {result.unchanged_rows} unchanged · "
-            f"{result.omitted_rows} absent · {result.reused_pairs} pair scores reused"
+            f"{result.omitted_rows} absent · {result.reused_pairs} pair scores reused\n"
+            + ("Next: open To be reviewed." if result.identity_review_count or result.field_review_count
+               else "Next: check Run summary.")
         )
 
     def basis_menu(self, event, table):
@@ -400,15 +710,117 @@ class SyncWindow:
         menu.add_command(label="Review contact fields", command=lambda: self.show_basis(*basis))
         if len(self.bases[basis[0]]["all_available_records"]) > 1:
             menu.add_command(label="Split linked records…", command=lambda: self.show_split(basis[0]))
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        menu.add_separator()
+        add_table_copy_actions(menu, table, event)
+        return show_menu(menu, event)
 
-    def open_field_review(self, event):
-        basis = self.basis_rows.get((self.reviews, self.reviews.identify_row(event.y)))
-        if basis and not self.busy:
+    @staticmethod
+    def review_event_row(table, event):
+        if getattr(event, "keysym", "") == "Return":
+            return next(iter(table.selection()), "")
+        return table.identify_row(event.y)
+
+    def open_log_review(self, event):
+        target = self.log_review_targets.get(self.review_event_row(self.log, event))
+        if target is None or self.busy:
+            return
+        self.show_page("Needs your check")
+        self.review_queue.focus_review(target)
+
+    def open_pending_review(self, event):
+        self.open_review_case(self.review_event_row(self.reviews, event))
+
+    def decide_home_case(self, row, same_person):
+        decision = self.review_rows.get(row)
+        if decision and decision.sf_id and decision.hs_id:
+            self.resolve_review(decision, same_person)
+
+    def open_review_case(self, row):
+        if self.busy or self.review_context is None:
+            return
+        group = self.group_rows.get(row)
+        if group:
+            open_group_review(self.root, *group, self.save_grouping)
+            return
+        decision = self.review_rows.get(row)
+        if decision and decision.sf_id and decision.hs_id:
+            _, salesforce, hubspot = self.review_context
+            sf = next(record for record in salesforce if record.uid == decision.sf_id)
+            hs = next(record for record in hubspot if record.uid == decision.hs_id)
+            open_pair_review(self.root, sf, hs, decision, lambda same: self.resolve_review(decision, same))
+            return
+        if decision:
+            _, salesforce, hubspot = self.review_context
+            uid = decision.sf_id or decision.hs_id
+            record = next(record for record in salesforce + hubspot if record.uid == uid)
+            popup = tk.Toplevel(self.root)
+            popup.title("Review CRM record")
+            popup.geometry("650x380")
+            popup.transient(self.root)
+            frame = ttk.Frame(popup, padding=14)
+            frame.pack(fill="both", expand=True)
+            ttk.Label(frame, text="Add a name, email, or phone in the CRM, then load a new export.",
+                      wraplength=560).pack(anchor="w", pady=(0, 8))
+            table = TraitTable(frame, ("Field", record_heading(record)))
+            table.set_rows(comparison_rows((record,)))
+            table.pack(fill="both", expand=True)
+            json_export_controls(frame, "record-review.json",
+                                 lambda: {"record": record_export(record), "reason": decision.reason}).pack(
+                                     anchor="w", pady=(6, 0)
+                                 )
+            return
+        basis = self.basis_rows.get((self.reviews, row))
+        if basis:
             self.show_basis(*basis)
+
+    def refresh_home(self, result, records):
+        linked = defaultdict(set)
+        for uid, contact_id in result.links.items():
+            linked[contact_id].add(records[uid].source)
+        paired = sum(len(sources) > 1 for sources in linked.values())
+        cases = []
+        queue = []
+        for section in self.reviews.get_children():
+            for row in self.reviews.get_children(section):
+                name = self.reviews.item(row, "text")
+                reason = self.reviews.item(row, "values")[-1]
+                decision = self.review_rows.get(row)
+                group = self.group_rows.get(row)
+                field = self.basis_rows.get((self.reviews, row))
+                reopened = bool(decision and decision.rule == "saved_evidence_shared")
+                if group:
+                    reopened = any(d.rule == "saved_evidence_shared" for d in group[2])
+                    reason = f"{len(group[0])} CRM records may belong together."
+                if field:
+                    reopened = reason.startswith("Usable source values changed since")
+                    reason = f"{FIELD_LABELS[field[1]]} — {reason}"
+                queue.append(QueueReview(row, name, reason, "field" if field else "identity", reopened))
+                traits = ()
+                if decision and decision.sf_id and decision.hs_id:
+                    left, right = records[decision.sf_id], records[decision.hs_id]
+                    traits = [
+                        (label, sf, hs, normalize(sf) == normalize(hs))
+                        for label, sf, hs, normalize in (
+                            ("Name", f"{left.first} {left.last}", f"{right.first} {right.last}", fold),
+                            ("Email", left.email, right.email, norm_email),
+                            ("Phone", left.phone, right.phone, norm_phone),
+                            ("Company", left.company, right.company, company_tokens),
+                        )
+                    ]
+                cases.append((row, name, reason, traits))
+        cases.sort(key=lambda case: not case[3])
+        self.home.refresh((len(records), paired, len(linked) - paired, result.changed_rows,
+                           datetime.now().strftime("%d %b %Y")), cases)
+        self.review_queue.load(queue, loaded=True)
+        self.nav["Needs your check"].set_text(f"Needs your check  ·  {len(cases)}")
+
+    def save_grouping(self, grouping):
+        database, salesforce, hubspot = self.review_context
+        self.status.set("Saving contact grouping…")
+        future = self.worker.submit(lambda: (
+            salesforce, hubspot, sync_links(database, salesforce, hubspot, group_review=grouping)
+        ))
+        self.wait_for_run(future, database, grouping=grouping)
 
     def show_basis(self, contact_id, field=None):
         if not self.busy and self.review_context is not None:
@@ -429,19 +841,20 @@ class SyncWindow:
         ttk.Label(frame, text="The other records will keep their contact ID.",
                   wraplength=460).pack(anchor="w", pady=(3, 12))
         ids = list(basis["all_available_records"])
-        choices = [
-            f"{'Salesforce' if uid.startswith('sf:') else 'HubSpot'}  ·  {uid.split(':', 1)[1]}"
-            for uid in ids
-        ]
+        database, salesforce, hubspot = self.review_context
+        records = {record.uid: record for record in salesforce + hubspot}
+        members = [records[uid] for uid in ids]
+        choices = [record_heading(record) for record in members]
+        comparison = TraitTable(frame, ("Field", *choices), height=7)
+        comparison.set_rows(comparison_rows(members))
+        comparison.pack(fill="both", expand=True, pady=(0, 10))
         record = ttk.Combobox(frame, state="readonly", values=choices, width=45)
         record.pack(fill="x")
         buttons = ttk.Frame(frame)
-        buttons.pack(anchor="e", pady=(12, 0))
-        ttk.Button(buttons, text="Cancel", command=window.destroy).pack(side="left", padx=(0, 8))
+        buttons.pack(fill="x", pady=(12, 0))
 
         def submit():
             split = IdentitySplit(contact_id, ids[record.current()])
-            database, salesforce, hubspot = self.review_context
             window.destroy()
             self.status.set("Saving contact split…")
             future = self.worker.submit(lambda: (
@@ -450,7 +863,12 @@ class SyncWindow:
             self.wait_for_run(future, database, split=split)
 
         move = ttk.Button(buttons, text="Move to separate contact", state="disabled", command=submit)
-        move.pack(side="left")
+        move.pack(side="right")
+        ttk.Button(buttons, text="Cancel", command=window.destroy).pack(side="right", padx=8)
+        json_export_controls(buttons, "split-review.json", lambda: {
+            "contact_id": contact_id, "records": [record_export(member) for member in members],
+            "selected_record": ids[record.current()] if record.current() >= 0 else None,
+        }).pack(side="left")
         record.bind("<<ComboboxSelected>>", lambda event: move.state(["!disabled"]))
 
     def save_field_choices(self, actions):
@@ -462,44 +880,37 @@ class SyncWindow:
         self.wait_for_run(future, database, field_review=actions[0])
 
     def show_detail(self):
+        self.tab_guide.set(TAB_GUIDE.get(self.tabs.tab("current", "text"), ""))
         table = (self.records, self.links, self.reviews, self.log, self.summary)[self.tabs.index("current")]
         selected = table.selection()
         value = self.details[table].get(selected[0]) if selected else None
-        decision = self.review_rows.get(selected[0]) if table is self.reviews and selected else None
-        if not self.busy and decision and decision.sf_id and decision.hs_id:
-            self.review_actions.grid()
-        else:
-            self.review_actions.grid_remove()
+        self.record_detail.grid_remove()
         if table is self.links:
             self.detail.grid_remove()
             self.comparison.grid()
             self.root.after_idle(self.reset_contact_layout)
+            self.schedule_contact_height_check()
             self.contact_id.configure(text=f"Resolved contact ID: {value[0]}" if value else "")
             for source, pane in self.source_details.items():
                 records = value[1].get(source, ()) if value else ()
-                contents = ""
                 if records:
-                    contents = "\n\n".join(
-                        f"{record.source_id}\n{json.dumps(dict(record.raw), indent=2, ensure_ascii=False)}"
-                        for record in records
-                    )
-                elif value:
-                    contents = "No linked record from this CRM in the selected export."
-                self.set_text(pane, contents)
+                    pane.set_columns(("Field", *(record.source_id for record in records)))
+                    pane.set_rows(comparison_rows(records))
+                else:
+                    pane.set_columns(("Field", "Value"))
+                    pane.set_rows((("CRM record", "No record in this export"),) if value else ())
             decisions = value[2] if value else ()
-            pending_fields = [FIELD_LABELS[d.field] for d in decisions if d.needs_review]
-            blocks = ["Needs review: " + ", ".join(pending_fields)] if pending_fields else []
+            rows = []
             for decision in decisions:
-                chosen = "Needs field review" if decision.needs_review else decision.value
-                if chosen is None:
-                    chosen = "No usable value"
-                lines = [f"{FIELD_LABELS[decision.field]}: {chosen}", decision.reason]
-                if decision.source_id:
-                    lines.append(f"From {decision.source_id}")
-                if decision.aliases:
-                    lines.append("Aliases: " + ", ".join(decision.aliases))
-                blocks.append("\n".join(lines))
-            self.set_text(self.resolution, "\n\n".join(blocks))
+                status = "Needs review" if decision.needs_review else "Approved" if decision.reviewed else "Automatic"
+                rows.append((FIELD_LABELS[decision.field], display_value(decision.value), status,
+                             display_value(decision.source_id), decision.reason))
+            self.resolution.set_rows(rows)
+        elif table is self.records:
+            self.comparison.grid_remove()
+            self.detail.grid_remove()
+            self.record_detail.grid()
+            self.record_detail.set_rows(comparison_rows((value,)) if value else ())
         else:
             self.comparison.grid_remove()
             self.detail.grid()

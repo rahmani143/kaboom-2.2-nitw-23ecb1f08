@@ -4,13 +4,34 @@ import json
 import sqlite3
 from collections import defaultdict
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .conflicts import load_field_policy
+from .decision_log import latest_run_id
 from .links import sync_links
 
 
+@dataclass(frozen=True)
+class PreviewChange:
+    action: str
+    person: str
+    source_ids: tuple[str, ...]
+    detail: str
+    added_ids: tuple[str, ...] = ()
+    field: str = ""
+    before: str | bool | None = None
+    after: str | bool | None = None
+    rule: str = ""
+
+
 def preview_sync(database, salesforce, hubspot):
+    summary, rows, _ = preview_plan(database, salesforce, hubspot)
+    return summary, rows
+
+
+def preview_plan(database, salesforce, hubspot):
     original = Path(database).resolve()
     with TemporaryDirectory() as directory:
         snapshot = Path(directory) / "preview.sqlite3"
@@ -19,7 +40,8 @@ def preview_sync(database, salesforce, hubspot):
                 with closing(sqlite3.connect(original.as_uri() + "?mode=ro", uri=True)) as source:
                     source.backup(copy)
             previous_links, previous_fields = _baseline(copy)
-        result = sync_links(snapshot, salesforce, hubspot)
+            revision = (latest_run_id(copy), load_field_policy())
+        result = sync_links(snapshot, salesforce, hubspot, expected_preview=revision)
 
     names = {}
     for record in salesforce + hubspot:
@@ -41,14 +63,18 @@ def preview_sync(database, salesforce, hubspot):
         for field in fields:
             if field.value is not None and not field.needs_review:
                 lines.append(f"{field.field}: {field.value}")
-        rows.append(("Add link" if existing else "New contact", names[source_ids[0]],
-                     ", ".join(added), "\n".join(lines)))
+        rows.append(PreviewChange(
+            "Add link" if existing else "New contact", names[source_ids[0]], tuple(sorted(source_ids)),
+            "\n".join(lines), added_ids=tuple(sorted(added)),
+        ))
 
     for entry in result.log_entries:
         if entry["kind"] == "identity" and entry["status"] == "needs review":
             uids = entry["source_ids"]
-            rows.append(("Identity review", " / ".join(names[uid] for uid in uids),
-                         entry["rule"], "\n".join([", ".join(uids), entry["reason"], *entry["evidence"]])))
+            rows.append(PreviewChange(
+                "Identity review", " / ".join(names[uid] for uid in uids), tuple(sorted(uids)),
+                "\n".join([", ".join(uids), entry["reason"], *entry["evidence"]]), rule=entry["rule"],
+            ))
         if entry["kind"] != "field":
             continue
         key = (entry["contact_id"], entry["field"])
@@ -63,8 +89,11 @@ def preview_sync(database, salesforce, hubspot):
         after = "—" if current[0] is None else str(current[0])
         evidence = [entry["reason"], f"Before: {before}", f"After: {after}"]
         evidence.extend(f"{uid}: {value!r}" for uid, value in entry["source_values"].items())
-        rows.append((action, entry["person"], entry["field"], "\n".join(evidence)))
-    return result.summary(), rows
+        rows.append(PreviewChange(
+            action, entry["person"], tuple(sorted(entry["source_ids"])), "\n".join(evidence),
+            field=entry["field"], before=previous[0] if previous else None, after=current[0],
+        ))
+    return result.summary(), rows, revision
 
 
 def _baseline(connection):

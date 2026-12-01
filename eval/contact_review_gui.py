@@ -1,10 +1,11 @@
 """Show a contact's fields side by side and stage reviewer choices."""
 
-import json
 import tkinter as tk
 from tkinter import ttk
 
 from .field_reviews import FieldReview
+from .json_export_gui import json_export_controls
+from .trait_tables import display_value
 
 
 FIELD_LABELS = {
@@ -13,133 +14,138 @@ FIELD_LABELS = {
 }
 
 
-def _display(value):
-    if value is None or value == "":
-        return "—"
-    if isinstance(value, bool):
-        return "Yes" if value else "No"
-    return str(value)
+def _crm(uid):
+    return "Salesforce" if uid.startswith("sf:") else "HubSpot"
 
 
 def open_contact_review(root, basis, initial_field, save):
     window = tk.Toplevel(root)
     window.title(f"Review contact — {basis['person']}")
-    window.geometry("980x550")
-    window.minsize(760, 430)
+    window.geometry("1120x655")
+    window.minsize(800, 475)
     window.transient(root)
     window.grab_set()
+    window.bind("<Escape>", lambda _: window.destroy())
     frame = ttk.Frame(window, padding=16)
     frame.pack(fill="both", expand=True)
-    ttk.Label(frame, text=basis["person"], font=("Segoe UI", 17, "bold")).pack(anchor="w")
+    ttk.Label(frame, text=f"Review details for {basis['person']}",
+              font=("Segoe UI", 18, "bold")).pack(anchor="w")
+    ttk.Label(frame, text="Compare the two lists and choose what to keep for each detail.").pack(
+        anchor="w", pady=(4, 2)
+    )
+    ttk.Label(frame, text=" · ".join(basis["all_available_records"]), wraplength=750).pack(anchor="w")
     fields = basis["fields"]
     pending = [FIELD_LABELS[key] for key, field in fields.items() if field["status"] == "needs review"]
-    message = "Needs review: " + ", ".join(pending) if pending else "No fields need review."
-    ttk.Label(frame, text=message, wraplength=720).pack(anchor="w", pady=(2, 12))
-
-    grid = ttk.Frame(frame)
-    grid.pack(fill="both", expand=True)
-    columns = ("Field", "Salesforce", "HubSpot", "Selected value", "Status")
-    table = ttk.Treeview(grid, columns=columns, show="headings", selectmode="browse", height=7)
-    for column, width in zip(columns, (112, 210, 210, 210, 115)):
-        table.heading(column, text=column)
-        table.column(column, width=width, minwidth=75)
-    scrollbar = ttk.Scrollbar(grid, command=table.yview)
-    scrollbar.pack(side="right", fill="y")
-    table.configure(yscrollcommand=scrollbar.set)
-    table.pack(fill="both", expand=True)
-    table.tag_configure("pending", foreground="#895100")
-    table.tag_configure("staged", foreground="#157348")
-    staged = {}
-
-    evidence = tk.StringVar()
-    ttk.Label(frame, textvariable=evidence, wraplength=715, justify="left").pack(
-        anchor="w", pady=(10, 6)
+    note = "Needs your check: " + ", ".join(pending) if pending else "No details need your check."
+    ttk.Label(frame, text=note, wraplength=750, foreground="#674600" if pending else "#175C35").pack(
+        anchor="w", pady=(3, 10)
     )
-    controls = ttk.Frame(frame)
-    controls.pack(fill="x")
-    source = ttk.Combobox(controls, state="readonly", width=43)
-    source.pack(side="left", fill="x", expand=True)
-    choices = []
 
-    def render(field):
-        record = fields[field]
-        sides = [
-            " | ".join(dict.fromkeys(_display(value) for uid, value in record["source_values"].items()
-                                     if uid.startswith(prefix))) or "—"
-            for prefix in ("sf:", "hs:")
-        ]
-        value = record["chosen_value"]
-        status = {"needs review": "Needs review", "reviewed": "Approved", "proposed": "Automatic"}[record["status"]]
-        tag = "pending" if record["status"] == "needs review" else ""
-        if field in staged:
-            uid = staged[field]
-            value = record["usable_source_values"].get(uid)
-            status = "Will approve" if uid else "Will reopen"
-            tag = "staged"
-        values = (FIELD_LABELS[field], *sides, _display(value), status)
-        if table.exists(field):
-            table.item(field, values=values, tags=(tag,))
-        else:
-            table.insert("", "end", iid=field, values=values, tags=(tag,))
-
-    def select(event=None):
-        selection = table.selection()
-        if not selection:
-            return
-        field = selection[0]
-        record = fields[field]
-        usable = record["usable_source_values"]
-        choices[:] = [
-            uid for uid, value in usable.items()
-            if field != "optout" or value or not any(usable.values())
-        ]
-        source.configure(values=[f"{uid} — {_display(usable[uid])}" for uid in choices])
-        source.set("")
-        preferred = staged.get(field, record["chosen_source"] or record.get("suggested_source"))
-        if preferred in choices:
-            source.current(choices.index(preferred))
-        text = record["reason"]
-        if record.get("suggested_source") and record["status"] == "needs review":
-            text += f" Suggested: {_display(record['suggested_value'])} ({record['suggested_source']})."
-        if not choices:
-            text += " No usable CRM values are available to approve."
-        evidence.set(text)
-        use_button.state(["!disabled"] if choices else ["disabled"])
-
-    def stage(reopen=False):
-        field = table.selection()[0]
-        if not reopen and source.current() < 0:
-            source.focus_set()
-            return
-        staged[field] = None if reopen else choices[source.current()]
-        render(field)
-        save_button.state(["!disabled"])
-        tally.configure(text=f"{len(staged)} unsaved")
+    staged = {}
+    footer = ttk.Frame(frame)
+    footer.pack(side="bottom", fill="x", pady=(12, 0))
+    json_export_controls(footer, "contact-fields.json", lambda: {
+        **basis, "unsaved_choices": staged,
+    }).pack(side="left")
+    ttk.Button(footer, text="Cancel", command=window.destroy).pack(side="right")
 
     def apply():
         actions = tuple(FieldReview(basis["contact_id"], field, uid) for field, uid in staged.items())
         window.destroy()
         save(actions)
 
-    def copy_evidence():
-        root.clipboard_clear()
-        root.clipboard_append(json.dumps(basis, indent=2, ensure_ascii=False))
-
-    use_button = ttk.Button(controls, text="Use selected value", command=stage)
-    use_button.pack(side="left", padx=(8, 0))
-    ttk.Button(controls, text="Send to review", command=lambda: stage(True)).pack(side="left", padx=(8, 0))
-    footer = ttk.Frame(frame)
-    footer.pack(fill="x", pady=(12, 0))
-    ttk.Button(footer, text="Copy evidence", command=copy_evidence).pack(side="left")
-    ttk.Button(footer, text="Cancel", command=window.destroy).pack(side="right")
-    save_button = ttk.Button(footer, text="Save choices", state="disabled", command=apply)
+    save_button = ttk.Button(footer, text="Save all choices", state="disabled", command=apply)
     save_button.pack(side="right", padx=8)
     tally = ttk.Label(footer)
     tally.pack(side="right")
-    for field in fields:
-        render(field)
-    initial = initial_field or (next(key for key in fields if FIELD_LABELS[key] == pending[0])
-                                if pending else next(iter(fields)))
-    table.selection_set(initial)
-    table.bind("<<TreeviewSelect>>", select)
-    select()
+
+    body = ttk.Frame(frame)
+    body.pack(fill="both", expand=True)
+    canvas = tk.Canvas(body, background="white", highlightthickness=0)
+    scrollbar = ttk.Scrollbar(body, command=canvas.yview)
+    scrollbar.pack(side="right", fill="y")
+    canvas.configure(yscrollcommand=scrollbar.set)
+    canvas.pack(fill="both", expand=True)
+    rows = tk.Frame(canvas, background="white")
+    content = canvas.create_window(0, 0, window=rows, anchor="nw")
+    rows.bind("<Configure>", lambda _: canvas.configure(scrollregion=canvas.bbox("all")))
+    controls = {}
+    for col, title in enumerate(("Detail", "Salesforce", "HubSpot", "Suggested / kept", "Your choice")):
+        tk.Label(rows, text=title, background="#EEF2FA", foreground="#1B2333",
+                 font=("Segoe UI", 10, "bold"), padx=8, pady=8, anchor="w").grid(
+                     row=0, column=col, sticky="nsew"
+                 )
+        rows.columnconfigure(col, weight=(1, 2, 2, 2, 2)[col], uniform="field_review")
+
+    def show_row(index, field, decision):
+        pending = decision["status"] == "needs review"
+        background = "#FFF6E0" if pending else "white"
+        cells = []
+        values = [FIELD_LABELS[field]]
+        for prefix in ("sf:", "hs:"):
+            values.append(" | ".join(dict.fromkeys(
+                display_value(value) for uid, value in decision["source_values"].items() if uid.startswith(prefix)
+            )) or "—")
+        suggested = decision.get("suggested_value")
+        suggestion_id = decision.get("suggested_source")
+        chosen = decision["chosen_value"]
+        proposed = display_value(chosen)
+        if pending:
+            proposed = f"{display_value(suggested)} ({_crm(suggestion_id)})" if suggestion_id else "Needs your check"
+        values.append(proposed)
+        for col, value in enumerate(values):
+            cell = tk.Label(rows, text=value, background=background, foreground="#1B2333",
+                            anchor="w", justify="left", padx=8, pady=7)
+            cell.grid(row=index * 2 + 1, column=col, sticky="nsew")
+            cells.append(cell)
+        why = tk.Label(rows, text=decision["reason"], background=background, foreground="#4A5568",
+                       anchor="w", justify="left", padx=8, pady=3)
+        why.grid(row=index * 2 + 2, column=0, columnspan=5, sticky="ew")
+        if field == "optout":
+            tk.Label(rows, text="Kept for safety", background=background, foreground="#175C35",
+                     anchor="w", padx=8).grid(row=index * 2 + 1, column=4, sticky="nsew")
+            return cells, why
+
+        usable = decision["usable_source_values"]
+        choices = [("Leave as shown", None)]
+        for uid, value in usable.items():
+            crm = _crm(uid)
+            if sum(_crm(other) == crm for other in usable) > 1:
+                crm = f"{crm} ({uid.split(':', 1)[1]})"
+            choices.append((f"{crm}: {display_value(value)}", uid))
+        choices.append(("Send back to review", None))
+        menu = ttk.Combobox(rows, state="readonly", width=18, values=[label for label, _ in choices])
+        menu.grid(row=index * 2 + 1, column=4, sticky="ew", padx=6, pady=4)
+        menu.current(0)
+        controls[field] = menu
+
+        def choose(event=None):
+            option = menu.current()
+            if option <= 0:
+                staged.pop(field, None)
+                cells[3].configure(text=proposed)
+            else:
+                uid = choices[option][1]
+                staged[field] = uid
+                cells[3].configure(text=display_value(usable[uid]) if uid else "Back to review")
+            tally.configure(text=f"{len(staged)} unsaved" if staged else "")
+            save_button.state(["!disabled"] if staged else ["disabled"])
+
+        menu.bind("<<ComboboxSelected>>", choose)
+        return cells, why
+
+    row_labels = [show_row(index, field, decision) for index, (field, decision) in enumerate(fields.items())]
+
+    def resize(event):
+        canvas.itemconfigure(content, width=event.width)
+        for cells, why in row_labels:
+            for cell in cells:
+                col = int(cell.grid_info()["column"])
+                width = event.width // 9 * (1 if col == 0 else 2)
+                cell.configure(wraplength=max(70, width - 22))
+            why.configure(wraplength=max(200, event.width - 28))
+
+    canvas.bind("<Configure>", resize)
+    if initial_field in controls:
+        window.after_idle(controls[initial_field].focus_set)
+    return window

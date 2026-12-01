@@ -101,23 +101,53 @@ def count_updated_contacts(connection, entries):
     return len(updated)
 
 
+def latest_run_id(connection):
+    table_exists = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'decision_log'"
+    ).fetchone()
+    if table_exists:
+        row = connection.execute("SELECT run_id FROM decision_log ORDER BY entry_id DESC LIMIT 1").fetchone()
+        return row[0] if row else None
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("database", type=Path)
     parser.add_argument("--run", help="Filter output to one run ID")
     args = parser.parse_args()
     try:
-        uri = args.database.resolve().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as connection:
-            rows = connection.execute(
-                "SELECT run_id, recorded_at, details FROM decision_log "
-                "WHERE (? IS NULL OR run_id = ?) ORDER BY entry_id",
-                (args.run, args.run),
-            )
-            for run_id, timestamp, details in rows:
-                print(json.dumps({"run_id": run_id, "recorded_at": timestamp, **json.loads(details)}))
+        for entry in read_entries(args.database, args.run):
+            print(json.dumps(entry))
     except (OSError, sqlite3.Error) as exc:
         parser.exit(1, f"{exc}\n")
+
+
+def read_entries(database, run_id=None):
+    path = Path(database)
+    if not path.is_file():
+        return []
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        if not connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'decision_log'"
+        ).fetchone():
+            return []
+        rows = connection.execute(
+            "SELECT run_id, recorded_at, details FROM decision_log "
+            "WHERE (? IS NULL OR run_id = ?) ORDER BY entry_id", (run_id, run_id),
+        )
+        entries = [{"run_id": run_id, "recorded_at": timestamp, **json.loads(details)}
+                   for run_id, timestamp, details in rows]
+    names = {(entry["run_id"], uid): entry["person"]
+             for entry in entries if entry["kind"] == "field" for uid in entry["source_ids"]}
+    for entry in entries:
+        if "person" not in entry:
+            entry["person"] = next(
+                (names[entry["run_id"], uid] for uid in entry["source_ids"]
+                 if (entry["run_id"], uid) in names),
+                "Unknown name",
+            )
+    return entries
 
 
 if __name__ == "__main__":

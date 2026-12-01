@@ -1,0 +1,6 @@
+Id,FirstName,LastName,Email,Phone,Title,Account_Name,AccountId,HasOptedOutOfEmail,LastModifiedDate
+HOLD-SF-01,Abigail,Stone,abby.stone@orchard.example,,Analyst,Orchard Studio,HOLD-A-01,false,2026-11-01T00:00:00.000+0000
+HOLD-SF-02,Maya,Patel,,+1 (415) 555-0102,Coordinator,Juniper Works,HOLD-A-02,false,2026-11-01T00:00:00.000+0000
+HOLD-SF-03,Leah,Moss,,415-555-0103,Lead,Willow House,HOLD-A-03,false,2026-11-01T00:00:00.000+0000
+HOLD-SF-04,Nolan,Reed,,,Engineer,Cedar Workshop,HOLD-A-04,false,2026-11-01T00:00:00.000+0000
+HOLD-SF-05,Ren,Avery,ren.avery@elm.example,415-555-0105,Advisor,Elm Partners,HOLD-A-05,false,2026-11-01T00:00:00.000+0000

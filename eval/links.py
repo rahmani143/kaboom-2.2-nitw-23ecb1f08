@@ -5,14 +5,17 @@ import sqlite3
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass, replace
+from itertools import product
 from pathlib import Path
 from uuid import uuid4
 
 from .checkpoints import load_checkpoint, save_checkpoint
-from .conflicts import FieldDecision, resolve_fields
-from .decision_log import build_entries, count_updated_contacts, save_entries
+from .conflicts import FieldDecision, load_field_policy, resolve_fields
+from .decision_log import build_entries, count_updated_contacts, latest_run_id, save_entries
 from .field_reviews import FieldReview, apply_field_reviews
+from .group_reviews import GroupReview, review_groups, save_group_review
 from .match import Decision, find_matches
+from .normalize import norm_email, norm_phone
 from .records import Record, load_run
 
 
@@ -28,10 +31,39 @@ class LinkResult:
     log_entries: list[dict]
     changed_rows: int
     unchanged_rows: int
-    omitted_rows: int
+    omitted_source_ids: frozenset[str]
     reused_pairs: int
     changed_source_ids: frozenset[str]
     updated_contacts: int
+    review_groups: list[tuple[str, ...]]
+
+    @property
+    def omitted_rows(self) -> int:
+        return len(self.omitted_source_ids)
+
+    @property
+    def identity_review_count(self) -> int:
+        grouped = {uid for group in self.review_groups for uid in group}
+        return len(self.review_groups) + sum(
+            d.sf_id not in grouped and d.hs_id not in grouped for d in self.reviews
+        )
+
+    @property
+    def source_ids_in_review(self) -> set[str]:
+        pending = {uid for group in self.review_groups for uid in group}
+        pending.update(uid for decision in self.reviews
+                       for uid in (decision.sf_id, decision.hs_id) if uid)
+        return pending
+
+    @property
+    def field_review_count(self) -> int:
+        return sum(d.needs_review for fields in self.fields_by_contact.values() for d in fields)
+
+    def review_rates(self) -> dict[str, tuple[int, int]]:
+        return {
+            "Identity review rate": (len(self.source_ids_in_review), self.changed_rows + self.unchanged_rows),
+            "Field review rate": (self.field_review_count, sum(map(len, self.fields_by_contact.values()))),
+        }
 
     def summary(self) -> dict[str, int]:
         return {
@@ -43,8 +75,8 @@ class LinkResult:
             "New links": self.created_links,
             "Linked rows in this export": len(self.links),
             "Reused pair comparisons": self.reused_pairs,
-            "Identity reviews": len(self.reviews),
-            "Field reviews": sum(d.needs_review for fields in self.fields_by_contact.values() for d in fields),
+            "Identity reviews": self.identity_review_count,
+            "Field reviews": self.field_review_count,
         }
 
 @dataclass(frozen=True)
@@ -116,16 +148,20 @@ def _prepare_contact_links(connection):
 
 def sync_links(database, salesforce: list[Record], hubspot: list[Record],
                review: IdentityReview | None = None, *, field_review: FieldReview | None = None,
-               field_reviews: tuple[FieldReview, ...] = (), split: IdentitySplit | None = None) -> LinkResult:
+               field_reviews: tuple[FieldReview, ...] = (), split: IdentitySplit | None = None,
+               group_review: GroupReview | None = None, expected_preview=None) -> LinkResult:
     """Assign stable contact IDs to accepted pairs and distinct source records."""
     records = {record.uid: record for record in salesforce + hubspot}
     if len(records) != len(salesforce) + len(hubspot):
         raise ValueError("An export contains duplicate source record IDs")
+    field_policy = load_field_policy()
 
     with closing(sqlite3.connect(database)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         with connection:
             connection.execute("BEGIN IMMEDIATE")
+            if expected_preview is not None and expected_preview != (latest_run_id(connection), field_policy):
+                raise ValueError("The database or field rules changed. Run Preview again before applying.")
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS contacts (
                     contact_id TEXT PRIMARY KEY NOT NULL
@@ -148,6 +184,7 @@ def sync_links(database, salesforce: list[Record], hubspot: list[Record],
                 )
             """)
             split_entry = _save_split(connection, split, records) if split else None
+            grouped_entry = save_group_review(connection, group_review, records) if group_review else None
             separated = set(connection.execute("SELECT first_id, second_id FROM identity_separations"))
             excluded_pairs = set(connection.execute("SELECT sf_id, hs_id FROM identity_reviews"))
             excluded_pairs.update((right, left) for left, right in separated
@@ -170,14 +207,15 @@ def sync_links(database, salesforce: list[Record], hubspot: list[Record],
             )
             actions = field_reviews + ((field_review,) if field_review else ())
             result = _apply_links(
-                connection, records, match_result, review, checkpoint, actions, separated, split_entry
+                connection, records, match_result, review, checkpoint, actions,
+                separated, split_entry, excluded_pairs, grouped_entry, field_policy,
             )
             save_checkpoint(connection, checkpoint, match_result)
             return result
 
 
 def _apply_links(connection, records, match_result, review, checkpoint, field_reviews,
-                 separated, split_entry) -> LinkResult:
+                 separated, split_entry, excluded_pairs, grouped_entry, field_policy) -> LinkResult:
     links = {}
     occupied = set()
     for source, source_id, contact_id in connection.execute(
@@ -186,8 +224,8 @@ def _apply_links(connection, records, match_result, review, checkpoint, field_re
         links[f"{source}:{source_id}"] = contact_id
         occupied.add((contact_id, source))
 
-    created_contacts = int(split_entry is not None)
-    new_source_ids = set()
+    created_contacts = int(split_entry is not None) + (grouped_entry["created_contacts"] if grouped_entry else 0)
+    new_source_ids = set(grouped_entry["new_source_ids"] if grouped_entry else ())
     reviews = []
 
     def create_contact():
@@ -278,14 +316,25 @@ def _apply_links(connection, records, match_result, review, checkpoint, field_re
     groups = defaultdict(list)
     for uid, contact_id in current_links.items():
         groups[contact_id].append(records[uid])
+    reviews.extend(_reviews_for_shared_evidence(groups, match_result, excluded_pairs))
     fields_by_contact = {
-        contact_id: resolve_fields(group, match_result.shared_emails)
+        contact_id: resolve_fields(group, match_result.shared_emails, policy=field_policy)
         for contact_id, group in groups.items()
     }
     apply_field_reviews(connection, fields_by_contact, field_reviews)
     entries = build_entries(groups, fields_by_contact, reviews, review, links, match_result.decisions)
     if split_entry:
         entries.insert(0, split_entry)
+    if grouped_entry:
+        entries.insert(0, grouped_entry)
+    for entry in entries:
+        if entry["kind"] == "identity":
+            sources = [records[uid] for uid in entry["source_ids"] if uid in records]
+            sources.sort(key=lambda record: record.source != "sf")
+            entry["person"] = next(
+                (f"{r.first} {r.last}".strip() for r in sources if r.first or r.last), "Unknown name"
+            )
+            entry["source_records"] = {r.uid: dict(r.raw) for r in sources}
     updated_contacts = count_updated_contacts(connection, entries)
     run_id = save_entries(connection, entries)
     return LinkResult(
@@ -299,11 +348,35 @@ def _apply_links(connection, records, match_result, review, checkpoint, field_re
         entries,
         len(checkpoint.changed),
         len(records) - len(checkpoint.changed),
-        checkpoint.removed,
+        checkpoint.omitted,
         match_result.reused_pairs,
         checkpoint.changed,
         updated_contacts,
+        review_groups(records, current_links, reviews),
     )
+
+
+def _reviews_for_shared_evidence(groups, match_result, excluded_pairs):
+    supported = {(d.sf_id, d.hs_id) for d in match_result.decisions if d.decision == "match"}
+    for records in groups.values():
+        salesforce = [record for record in records if record.source == "sf"]
+        hubspot = [record for record in records if record.source == "hs"]
+        for sf, hs in product(salesforce, hubspot):
+            pair = (sf.uid, hs.uid)
+            if pair in supported or pair in excluded_pairs:
+                continue
+            evidence = []
+            email = norm_email(sf.email)
+            if email == norm_email(hs.email) and email in match_result.shared_emails:
+                evidence.append(f"Shared email: {email}")
+            phone = norm_phone(sf.phone)
+            if phone == norm_phone(hs.phone) and phone in match_result.shared_phones:
+                evidence.append(f"Shared phone: {phone}")
+            if evidence:
+                yield Decision(
+                    sf.uid, hs.uid, "review", "saved_evidence_shared", "low",
+                    "A saved link uses shared contact details. Confirm or split the link.", evidence,
+                )
 
 
 def main() -> None:
@@ -322,6 +395,8 @@ def main() -> None:
     print(f"{result.changed_rows} new or changed rows, {result.unchanged_rows} unchanged, "
           f"{result.omitted_rows} absent since last run, {result.reused_pairs} pair scores reused.")
     print(f"{result.updated_contacts} contacts with changed selected values.")
+    for label, (pending, total) in result.review_rates().items():
+        print(f"{label}: {pending} of {total}")
     for decision in result.reviews:
         print(f"{decision.sf_id or '-'} / {decision.hs_id or '-'}: {decision.reason}")
     print(f"Decision log run ID: {result.run_id}")

@@ -1,0 +1,37 @@
+[
+  {
+    "id": "H01",
+    "pair": ["sf:HOLD-SF-01", "hs:910001"],
+    "link": "review",
+    "why": "A personal email agrees, but the first names differ and there is no phone to confirm the match.",
+    "fields": {}
+  },
+  {
+    "id": "H02",
+    "pair": ["sf:HOLD-SF-02", "hs:910002"],
+    "link": "match",
+    "why": "First and last names are swapped. The phone and employer agree.",
+    "fields": {}
+  },
+  {
+    "id": "H03",
+    "pair": ["sf:HOLD-SF-03", "hs:910003"],
+    "link": "no_match",
+    "why": "Two people share a work phone, employer, and job title.",
+    "fields": {}
+  },
+  {
+    "id": "H04",
+    "pair": ["sf:HOLD-SF-04", "hs:910004"],
+    "link": "review",
+    "why": "Name and employer agree, but both records lack email and phone.",
+    "fields": {}
+  },
+  {
+    "id": "H05",
+    "pair": ["sf:HOLD-SF-05", "hs:910005"],
+    "link": "match",
+    "why": "Name, phone, and employer agree. Different emails have the same timestamp.",
+    "fields": {"email": "review_without_suggestion"}
+  }
+]

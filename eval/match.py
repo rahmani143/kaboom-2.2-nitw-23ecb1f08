@@ -14,7 +14,7 @@ Rules (first one that applies wins):
 Shared identifiers (role inboxes like sales@, or an email/phone used by clearly different people) are never identity keys.
 """
 import itertools, os, sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from .normalize import (normalize, name_relation, same_company, is_role_email)
 
@@ -96,7 +96,7 @@ def _pair(s, h, ns, nh, shared_e, shared_p):
         if comp is True:
             return D("match", "phone_name_company", "high", "Same non-shared phone, compatible names and same company.")
         if comp is False:
-            return D("review", "job_change", "low", "Same person by phone and name but a different company: likely a job change. A human should decide before merging or moving accounts.")
+            return D("review", "job_change", "low", "Possible job change.")
         return D("review", "phone_name_no_company", "low", "Phone and name agree but company is unknown on one side.")
     if rel == "exact" and comp is True:
         return D("review", "name_company_only", "low", "Only name and company agree; no email or phone corroborates it.")
@@ -108,18 +108,25 @@ def find_matches(sf, hs, focus=None, excluded_pairs=frozenset(), checkpoint=None
     normed = {r.uid: normalize(r) for r in allr}
     shared_e = _detect_shared(allr, normed, "email")
     shared_p = _detect_shared(allr, normed, "phone")
+    sf_emails = Counter(normed[r.uid].email for r in sf)
+    hs_emails = Counter(normed[r.uid].email for r in hs)
+    reviewable_emails = {
+        email for email in shared_e
+        if sf_emails[email] == hs_emails[email] == 1 and not is_role_email(email)
+    }
+    blocked_emails = shared_e - reviewable_emails
     previous = {}
     if checkpoint and checkpoint.shared_emails == shared_e and checkpoint.shared_phones == shared_p:
         previous = checkpoint.pair_cache
     idx = defaultdict(list)
     for h in hs:
-        for k in _block_keys(normed[h.uid], shared_e, shared_p): idx[k].append(h)
+        for k in _block_keys(normed[h.uid], blocked_emails, shared_p): idx[k].append(h)
     decisions, seen = [], set()
     pair_cache = {}
     reused_pairs = 0
     for s in sf:
         cands = {}
-        for k in _block_keys(normed[s.uid], shared_e, shared_p):
+        for k in _block_keys(normed[s.uid], blocked_emails, shared_p):
             for h in idx.get(k, []): cands[h.uid] = h
         for h in cands.values():
             if (s.uid, h.uid) in excluded_pairs: continue
@@ -138,6 +145,13 @@ def find_matches(sf, hs, focus=None, excluded_pairs=frozenset(), checkpoint=None
                 d = _pair(s, h, normed[s.uid], normed[h.uid], shared_e, shared_p)
                 if checkpoint is not None:
                     pair_cache[pair] = asdict(d) if d is not None else None
+            email = normed[s.uid].email
+            if d is None and email == normed[h.uid].email and email in reviewable_emails:
+                d = Decision(
+                    s.uid, h.uid, "review", "email_equal_names_differ", "low",
+                    "Same email, different names.",
+                    [f"Email: {email}", f"Names: {s.first} {s.last} / {h.first} {h.last}"],
+                )
             if d: decisions.append(d)
     # A1: one record with several candidate partners -> never pick silently
     partners = defaultdict(set)
@@ -147,7 +161,8 @@ def find_matches(sf, hs, focus=None, excluded_pairs=frozenset(), checkpoint=None
         crowded = [x for x in (d.sf_id, d.hs_id) if len(partners[x]) > 1]
         if crowded:
             d.decision, d.rule, d.confidence = "review", "ambiguous_candidates", "low"
-            d.reason = f"{crowded[0]} has {len(partners[crowded[0]])} candidate partners ({', '.join(sorted(partners[crowded[0]]))}); cannot choose automatically."
+            d.reason = f"{len(partners[crowded[0]])} records share details."
+            d.evidence = [*d.evidence, f"Candidate IDs: {', '.join(sorted(partners[crowded[0]]))}"]
             d.flags.append("ambiguous")
     # A2: records with no usable identity are quarantined
     for r in allr:
