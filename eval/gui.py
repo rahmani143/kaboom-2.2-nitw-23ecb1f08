@@ -13,6 +13,7 @@ from tkinter.scrolledtext import ScrolledText
 from .activity_gui import ActivityPage
 from .contact_review_gui import FIELD_LABELS, open_contact_review
 from .decision_log import read_entries
+from .dialog_position import install_dialog_positions
 from .evaluation import evaluate_report
 from .evaluation_gui import open_evaluation_results
 from .group_review_gui import open_group_review, open_pair_review
@@ -21,11 +22,13 @@ from .gui_help import TAB_GUIDE, HoverHelp, open_guide
 from .home_gui import BG, BLUE, NAV, WHITE, HomePage
 from .json_export_gui import json_export_controls
 from .links import IdentityReview, IdentitySplit, sync_links
+from .mouse_navigation import install_mouse_history
+from .mouse_scroll import install_mouse_scroll
 from .normalize import company_tokens, fold, norm_email, norm_phone
 from .onboarding import GET_STARTED, Onboarding
 from .preview import preview_plan
 from .preview_gui import PreviewPage
-from .records import load_run
+from .records import load_exports
 from .review_queue_gui import QueueReview, ReviewQueuePage
 from .rounded_widgets import RoundedButton, RoundedCard
 from .trait_tables import TraitTable, comparison_rows, display_value, record_export, record_heading
@@ -37,6 +40,7 @@ class SyncWindow:
         self.root = root
         install_titlebar_theme(root, NAV, WHITE)
         install_copy_controls(root)
+        install_mouse_scroll(root)
         self.hover_help = HoverHelp(root)
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.details = {}
@@ -49,11 +53,16 @@ class SyncWindow:
         self.active_run_id = None
         self.pending_preview = None
         self.onboarding = Onboarding()
+        install_dialog_positions(root, self.onboarding)
         self.page_history = []
         self.history_position = -1
         self.busy = False
         root.title("ContactSync")
-        root.geometry("1280x820")
+        self.main_window_geometry = self.onboarding.dialog_position("ContactSync main window") or ""
+        if "x" not in self.main_window_geometry:
+            self.main_window_geometry = f"1280x820{self.main_window_geometry}"
+        root.geometry(self.main_window_geometry)
+        root.bind("<Configure>", self.remember_main_window_geometry, add="+")
         root.minsize(780, 500)
         root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -90,15 +99,22 @@ class SyncWindow:
         self.hover_help.explain(self.forward_button, "Return to the next page in your history.")
         root.bind("<Alt-Left>", lambda _: self.move_history(-1))
         root.bind("<Alt-Right>", lambda _: self.move_history(1))
+        install_mouse_history(root, self.move_history)
         tk.Label(sidebar, text="ContactSync", bg=NAV, fg=WHITE,
                  font=("Segoe UI", 16, "bold")).pack(anchor="w", pady=(0, 16))
         self.nav = {}
         self.sections = {}
-        for label in ("Home", "People", "Needs your check", "What changed", "Add files"):
-            button = RoundedButton(sidebar, label, lambda name=label: self.show_page(name),
+        for page, label in (
+            ("Home", "Home"),
+            ("Add files", "Add files"),
+            ("People", "Updated list"),
+            ("Needs your check", "Needs your check"),
+            ("What changed", "Recent update"),
+        ):
+            button = RoundedButton(sidebar, label, lambda name=page: self.show_page(name),
                                    fill=NAV, color=WHITE, hover="#29416D", anchor="w")
             button.pack(fill="x", pady=2)
-            self.nav[label] = button
+            self.nav[page] = button
         sidebar_help = RoundedCard(sidebar, fill="#1E2E50", border="#34496C")
         sidebar_help.pack(fill="x", side="bottom")
         tk.Label(sidebar_help.content, text="New here? Follow the steps on Home. Changes stay in this app.",
@@ -130,15 +146,33 @@ class SyncWindow:
         inputs = ttk.Frame(frame)
         inputs.grid(row=1, column=0, sticky="ew")
         inputs.columnconfigure(1, weight=1)
-        self.exports = tk.StringVar(value=str(Path("data").resolve()))
+        self.export_inputs = ttk.Frame(inputs)
+        self.export_inputs.grid(row=0, column=0, columnspan=4, sticky="ew")
+        self.export_inputs.columnconfigure(1, weight=1)
+        self.export_files = []
+        self.file_buttons = []
+        self.export_rows = []
+        ttk.Style(root).configure("AddExport.TButton", font=("Segoe UI", 15, "bold"), padding=(4, 0))
+        self.add_export_button = ttk.Button(self.export_inputs, text="+", width=2,
+                                            style="AddExport.TButton",
+                                            command=self.add_export_row)
+        self.hover_help.explain(self.add_export_button, "Add another CRM CSV.")
         self.database = tk.StringVar(value=str(Path("contact_links.sqlite3").resolve()))
-        for row, (label, variable, picker) in enumerate((
-            ("Export folder", self.exports, self.choose_exports),
-            ("Link database", self.database, self.choose_database),
-        )):
-            ttk.Label(inputs, text=label).grid(row=row, column=0, sticky="w", padx=(0, 10))
-            ttk.Entry(inputs, textvariable=variable).grid(row=row, column=1, sticky="ew", pady=4)
-            ttk.Button(inputs, text="Browse", command=picker).grid(row=row, column=2, padx=(8, 0))
+        self.add_export_row()
+        self.add_export_row()
+        ttk.Label(inputs, text="Link database").grid(row=2, column=0, sticky="w", padx=(0, 10))
+        database_entry = ttk.Entry(inputs, textvariable=self.database, state="readonly")
+        database_entry.grid(row=2, column=1, sticky="ew", pady=4)
+        self.hover_help.explain(database_entry, "Reuse this database to keep saved links and reviews. "
+                                "Choose a new filename for a fresh test.")
+        database_actions = ttk.Frame(inputs)
+        database_actions.grid(row=3, column=1, columnspan=3, sticky="w")
+        ttk.Button(database_actions, text="Create new database", command=self.create_database).pack(
+            side="left", padx=(0, 8)
+        )
+        ttk.Button(database_actions, text="Use existing database", command=self.choose_database).pack(side="left")
+        ttk.Label(inputs, text="Start fresh for a new test, or use an existing database to keep saved links and reviews.",
+                  wraplength=600).grid(row=4, column=1, columnspan=3, sticky="w", pady=(4, 0))
 
         actions = ttk.Frame(frame)
         actions.grid(row=2, column=0, sticky="ew", pady=12)
@@ -154,14 +188,14 @@ class SyncWindow:
                                  command=lambda: open_guide(root, self.show_page, self.onboarding))
         help_button.pack(side="right")
         for button, explanation in (
-            (self.load_button, "Inspect the two CSVs."),
+            (self.load_button, "Inspect the selected CRM files."),
             (self.sync_button, "Save links and field decisions to the selected database."),
             (self.preview_button, "Preview links, changes, and reviews."),
             (self.evaluation_button, "Run the synthetic tests in temporary databases."),
             (help_button, "See where to start and how to use each tab."),
         ):
             self.hover_help.explain(button, explanation)
-        self.status = tk.StringVar(value="Start with Preview, or Load exports to inspect the CSVs.")
+        self.status = tk.StringVar(value="Choose two CRM CSVs. Use + to add more.")
         ttk.Label(actions, textvariable=self.status, wraplength=490).pack(side="left", fill="x", expand=True)
         self.tab_guide = tk.StringVar()
         ttk.Label(frame, textvariable=self.tab_guide, foreground="#405164", wraplength=740).grid(
@@ -347,8 +381,7 @@ class SyncWindow:
 
     def update_walkthrough(self):
         pending = self.onboarding.next_step()
-        if (not pending or self.onboarding.has("walkthrough_dismissed")
-                or (getattr(self, "current_page", None) == "Home" and self.pending_preview is None)):
+        if not pending or (getattr(self, "current_page", None) == "Home" and self.pending_preview is None):
             self.walkthrough_bar.pack_forget()
             return
         total = len(GET_STARTED)
@@ -368,7 +401,7 @@ class SyncWindow:
     def show_page_hint(self, page):
         hints = {
             "Home": "Use Get started to guide your first update.",
-            "Add files": "Choose the folder with both CRM exports, then preview what will change.",
+            "Add files": "Choose one CSV for each CRM, then preview what will change.",
             "Preview": "Look through the proposed changes. Apply saves them to your local database.",
             "People": "Select a person, then choose which CRM details to compare.",
             "Needs your check": "Open a card to check who belongs together or choose a detail to keep.",
@@ -510,23 +543,95 @@ class SyncWindow:
             tk.Label(legend, text=label, background=background, foreground=foreground,
                      padx=8, pady=2).pack(side="left", padx=(0, 6))
 
-    def choose_exports(self):
-        value = filedialog.askdirectory(parent=self.root)
+    def add_export_row(self):
+        row = len(self.export_files)
+        variable = tk.StringVar()
+        label = ttk.Label(self.export_inputs, text=f"CRM file {row + 1}")
+        label.grid(row=row, column=0, sticky="w", padx=(0, 10))
+        entry = ttk.Entry(self.export_inputs, textvariable=variable, state="readonly")
+        entry.grid(row=row, column=1, sticky="ew", pady=4)
+        button = ttk.Button(self.export_inputs, text="Choose file",
+                            command=lambda: self.choose_export(self.export_files.index(variable)))
+        button.grid(row=row, column=2, sticky="ew", padx=(8, 0))
+        remove = ttk.Button(self.export_inputs, text="−", width=2, style="AddExport.TButton",
+                            command=lambda: self.remove_export(variable))
+        remove.grid(row=row, column=3, padx=(6, 0))
+        self.hover_help.explain(remove, "Remove this file from the list.")
+        self.export_files.append(variable)
+        self.file_buttons.append(button)
+        self.export_rows.append((label, entry, button, remove))
+        self.add_export_button.grid(row=row, column=4, padx=(6, 0))
+
+    def remove_export(self, variable):
+        row = self.export_files.index(variable)
+        if len(self.export_files) == 2:
+            variable.set("")
+        else:
+            self.export_files.pop(row)
+            self.file_buttons.pop(row)
+            for widget in self.export_rows.pop(row):
+                widget.destroy()
+            for index, widgets in enumerate(self.export_rows[row:], start=row):
+                widgets[0].configure(text=f"CRM file {index + 1}")
+                for widget in widgets:
+                    widget.grid_configure(row=index)
+            self.add_export_button.grid_configure(row=len(self.export_rows) - 1)
+        self.status.set("Choose at least two CRM files before opening Preview.")
+
+    def choose_export(self, row):
+        current = self.export_files[row].get()
+        initial_dir = Path(current).parent if current else Path("data").resolve()
+        value = filedialog.askopenfilename(
+            parent=self.root, title=f"Choose CRM file {row + 1}", initialdir=initial_dir,
+            filetypes=[("CSV files", "*.csv")],
+        )
         if value:
-            self.exports.set(value)
+            self.export_files[row].set(value)
+            self.status.set("Open Preview when your files are ready.")
+
+    def selected_exports(self):
+        missing = [row for row, path in enumerate(self.export_files[:2]) if not path.get().strip()]
+        if missing:
+            self.show_page("Add files")
+            prompt = " and ".join(f"CRM file {row + 1}" for row in missing)
+            self.status.set(f"Choose {prompt} before continuing.")
+            self.file_buttons[missing[0]].focus_set()
+            return None
+        paths = tuple(Path(path.get()).resolve() for path in self.export_files if path.get().strip())
+        if len(paths) != len(set(paths)):
+            self.show_page("Add files")
+            self.status.set("Choose a different CSV in each row.")
+            return None
+        return paths
+
+    def create_database(self):
+        value = filedialog.asksaveasfilename(
+            parent=self.root, title="Choose a name for your new database",
+            defaultextension=".sqlite3", confirmoverwrite=False
+        )
+        if value:
+            if Path(value).exists():
+                self.status.set("That database already exists. Choose a new name or click Use existing database.")
+                return
+            self.database.set(value)
+            self.status.set("Your new database will be created when you save a sync.")
 
     def choose_database(self):
-        value = filedialog.asksaveasfilename(
-            parent=self.root, defaultextension=".sqlite3", confirmoverwrite=False
+        value = filedialog.askopenfilename(
+            parent=self.root, title="Choose an existing link database",
+            filetypes=[("SQLite databases", "*.sqlite3 *.sqlite *.db"), ("All files", "*.*")]
         )
         if value:
             self.database.set(value)
+            self.status.set("Using the selected database and its saved links and reviews.")
 
     def start(self, persist):
-        exports = self.exports.get().strip()
+        exports = self.selected_exports()
         database = self.database.get().strip()
-        if not exports or (persist and not database):
-            self.status.set("Select an export folder and, for sync, a database path.")
+        if exports is None:
+            return
+        if persist and not database:
+            self.status.set("Choose a link database before running sync.")
             return
         self.status.set("Running contact sync…" if persist else "Loading exports…")
         future = self.worker.submit(self.run, exports, database if persist else None)
@@ -547,16 +652,19 @@ class SyncWindow:
         self.start_report("Evaluation", evaluate_report, open_evaluation_results)
 
     def start_preview(self):
-        exports = self.exports.get().strip()
+        exports = self.selected_exports()
         database = self.database.get().strip()
-        if not exports or not database:
-            self.status.set("Select an export folder and a database path for the preview.")
+        if exports is None:
+            return
+        if not database:
+            self.show_page("Add files")
+            self.status.set("Choose a link database before opening Preview.")
             return
         database = Path(database).resolve()
         origin = self.current_page
 
         def prepare():
-            salesforce, hubspot = load_run(exports)
+            salesforce, hubspot = load_exports(exports)
             summary, rows, revision = preview_plan(database, salesforce, hubspot)
             return summary, rows, revision, salesforce, hubspot
 
@@ -632,7 +740,7 @@ class SyncWindow:
 
     @staticmethod
     def run(exports, database):
-        salesforce, hubspot = load_run(exports)
+        salesforce, hubspot = load_exports(exports)
         result = sync_links(database, salesforce, hubspot) if database is not None else None
         return salesforce, hubspot, result
 
@@ -1095,7 +1203,14 @@ class SyncWindow:
         widget.insert("1.0", contents)
         widget.configure(state="disabled")
 
+    def remember_main_window_geometry(self, event):
+        if event.widget is self.root and self.root.state() == "normal":
+            self.main_window_geometry = self.root.geometry()
+
     def close(self):
+        if self.root.state() == "normal":
+            self.main_window_geometry = self.root.geometry()
+        self.onboarding.save_dialog_position("ContactSync main window", self.main_window_geometry)
         self.worker.shutdown(wait=False)
         self.root.destroy()
 

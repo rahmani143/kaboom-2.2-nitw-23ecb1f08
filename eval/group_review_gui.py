@@ -207,7 +207,6 @@ def open_group_review(root, records, links, decisions, submit):
             label.configure(wraplength=max(65, event.width * weight // sum(weights) - 13))
 
     canvas.bind("<Configure>", resize)
-    canvas.bind("<MouseWheel>", lambda event: canvas.yview_scroll(-(event.delta // 120), "units"))
     update_preview()
 
     def save():

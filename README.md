@@ -11,7 +11,11 @@ Ibrahim Azeem Mohammed · NIT Warangal · 23ECB1F08
 
 [Quick start](#quick-start) · [Demo walkthrough](#demo-walkthrough) · [Evaluation](#evaluation) · [Data and design](#data-and-design)
 
-<!-- Add the demo video link here when available. -->
+**[Watch the ContactSync demo on Loom](https://www.loom.com/share/5f70499ee6964284bfac0ff639e72b26)**
+
+The video walks through a fresh import, Hannah Brooks’s identity and detail
+reviews, a replay with the same database, and the matching baseline results.
+
 ![ContactSync Home after the first sync, with 29 CRM rows read and eight items needing a check](docs/screenshots/home.png)
 
 ## Quick start
@@ -24,12 +28,15 @@ python --version
 python -m eval.gui
 ```
 
-The app starts on **Home**. The included Salesforce and HubSpot CSVs are in
-`data/`. To use your own exports, put `salesforce_contacts.csv` and
-`hubspot_contacts.csv` in the same folder and select it in **Add files**.
-The default database is `contact_links.sqlite3`. Choose a different path
-for an isolated test, or reuse the same path for a later export to retain
-saved contact IDs and decisions.
+The app starts on **Home**. Open **Add files** and use **Choose file** beside
+**CRM file 1** and **CRM file 2** to select `data/salesforce_contacts.csv` and
+`data/hubspot_contacts.csv` in either order. The app detects each CRM format.
+Use **+** to add another part of an export and **−** to remove a selection.
+Select both starting files before clicking **Preview**.
+
+For the demo, click **Create new database** and choose a fresh filename such
+as `video-demo.sqlite3`. For later runs, click **Use existing database** and
+select the same file to keep saved contact IDs and review decisions.
 
 For a quick CLI check with a separate database:
 
@@ -64,10 +71,14 @@ contacts or links**.
    usable value, treat equivalent titles as equal, and preserve opt-outs.
    Conflicting values go to review. The newest email or title can appear as
    a suggestion.
-4. **Inspect the result.** **People** shows the source IDs grouped by person.
-   **What changed** records source values, reasons, and reviewer actions. A
+4. **Inspect the result.** **Updated list** shows the source IDs grouped by person.
+   **Recent update** records source values, reasons, and reviewer actions. A
    waiting entry can open its review. If a link is wrong, use **Split linked
    records** to move a source record to its own contact.
+5. **Replay the same files.** In **Add files**, choose **Use existing database**
+   and select the database from the first run. Keep the same CSVs, click
+   **Run sync**, and open **Recent update → Last update summary**. The replay
+   creates zero new contacts and zero new links.
 
 The in-app **Get started** checklist and [written guide](HOW_TO_USE.md)
 cover the workflow. Data dialogs support **Copy JSON** and **Download JSON**.
@@ -93,6 +104,7 @@ working database untouched.
 | Main evaluation | 16 of 16 cases passed |
 | Initial holdout | 4 of 5 passed. All 5 passed after fixing the missed review. |
 | Separate testbench | 20 of 20 passed |
+| Sync checks | 13 of 13 passed |
 | Run 2 | 6 new or changed rows, 26 unchanged rows, 3 new links |
 | Run 2 replay | 0 new or changed rows, 0 new contacts, 0 new links |
 
@@ -113,7 +125,7 @@ waiting for a reviewer.
 | Email only | 2 | 4 |
 | Name only | 1 | 4 |
 
-<!-- Evaluation screenshot: Matching baselines with the exact pairs visible. -->
+![Matching baselines showing wrong merge and missed link counts for all three matchers, with the exact Email only record pairs listed below](docs/screenshots/matching-baselines.png)
 
 ## Data and design
 
@@ -124,11 +136,28 @@ duplicates, missing fields, shared inboxes, and conflicting details. Ten
 context. See [data notes](data/DATA_NOTES.md) for the fixture format and how
 to add a case.
 
-To generate another set of exports and a separate test database:
+### Test with newly generated data
+
+From the repository root, run:
 
 ```powershell
 python -m data.generate_test_dataset --people 50 --seed 42
 ```
+
+Change `--people` to set how many fictional people to generate. Change
+`--seed` to get a different dataset, or reuse the same count and seed to
+reproduce the exports.
+
+1. In **Add files**, choose the two contact CSVs from the printed **Export folder**.
+2. To test a **first import**, click **Create new database** and choose a
+   filename that does not exist. Click **Preview**, then **Apply these changes**
+   to create the database and save the results.
+3. To test a **replay**, click **Use existing database** and select either the
+   database you just created or the generator’s printed **Link database**.
+   The generator already ran its first sync. Keep the same CSVs, click
+   **Run sync**, and check **Recent update → Last update summary**.
+
+### How sync works
 
 The CLI and GUI share the same Python engine. The CSV adapters preserve
 original source values. Matching rules use email, phone, name, and employer

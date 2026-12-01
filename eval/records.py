@@ -110,6 +110,32 @@ def load_hubspot(path) -> list[Record]:
     return _load_contacts(path, "hs", HUBSPOT_FIELDS, _hubspot_time)
 
 
+def load_exports(paths) -> tuple[list[Record], list[Record]]:
+    """Detect supported CSV formats and combine files from each CRM."""
+    records = {"sf": {}, "hs": {}}
+    sources = set()
+    for path in paths:
+        path = Path(path)
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            headers = set(next(csv.reader(stream), []))
+        if "Id" in headers and "hs_object_id" not in headers:
+            source, batch = "sf", load_salesforce(path)
+        elif "hs_object_id" in headers and "Id" not in headers:
+            source, batch = "hs", load_hubspot(path)
+        else:
+            raise ValueError(f"{path.name}: choose a supported CRM contact CSV.")
+        sources.add(source)
+        for record in batch:
+            previous = records[source].get(record.uid)
+            if previous is not None and previous.raw != record.raw:
+                raise ValueError(f"{path.name}: record {record.source_id} has conflicting rows. "
+                                 "Choose files from the same export.")
+            records[source][record.uid] = record
+    if len(sources) != 2:
+        raise ValueError("Choose at least one contact CSV from each supported CRM.")
+    return list(records["sf"].values()), list(records["hs"].values())
+
+
 def load_run(data_dir, run=None) -> tuple[list[Record], list[Record]]:
     """Load a pair of exports directly from a directory or a named run subdirectory."""
     directory = Path(data_dir)

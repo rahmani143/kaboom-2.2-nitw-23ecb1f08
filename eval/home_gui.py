@@ -35,7 +35,6 @@ class HomePage(Frame):
         body_id = self.canvas.create_window(0, 0, window=self.body, anchor="nw")
         self.body.bind("<Configure>", lambda _: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda event: self.canvas.itemconfigure(body_id, width=event.width))
-        self.canvas.bind("<MouseWheel>", lambda event: self.canvas.yview_scroll(-event.delta // 120, "units"))
 
         header = Frame(self.body, background=BG)
         header.grid(row=0, column=0, sticky="ew", pady=(0, 16))
@@ -50,8 +49,8 @@ class HomePage(Frame):
 
         self.setup = self._card(self.body)
         self.setup.grid(row=1, column=0, sticky="ew", pady=(0, 14))
-        self.setup_title = StringVar(value="Get started")
-        self._label(self.setup.content, self.setup_title, bold=True).pack(anchor="w")
+        self._label(self.setup.content, "Get started", bold=True).pack(anchor="w")
+        self.setup_status = self._label(self.setup.content, "You're all set.", size=10)
         self.callout = Frame(self.setup.content, background="#EEF2FA", padx=7, pady=4)
         self._label(self.callout, "Start here. Choose your Salesforce and HubSpot lists.", size=10,
                     background="#EEF2FA", wrap=400).pack(side="left")
@@ -61,8 +60,6 @@ class HomePage(Frame):
             button = ttk.Button(self.setup.content, command=walkthrough_actions[key])
             button.pack(anchor="w", pady=(3, 0))
             self.setup_buttons[key] = (button, title)
-        self.dismiss_setup = ttk.Button(self.setup.content, text="Dismiss",
-                                        command=lambda: self.mark("walkthrough_dismissed"))
 
         self.tiles = Frame(self.body, background=BG)
         self.tiles.grid(row=2, column=0, sticky="ew")
@@ -123,20 +120,18 @@ class HomePage(Frame):
         self.callout.pack(fill="x", before=next(iter(self.setup_buttons.values()))[0], pady=(4, 5))
 
     def refresh_onboarding(self):
-        if self.onboarding.has("walkthrough_dismissed"):
-            self.setup.grid_remove()
-            return
         self.setup.grid()
         if self.onboarding.has("first_callout_seen"):
             self.callout.pack_forget()
         else:
             self.replay_callout()
         complete = all(self.onboarding.has(key) for key in self.setup_buttons)
-        self.setup_title.set("You're all set" if complete else "Get started")
         for key, (button, title) in self.setup_buttons.items():
             button.configure(text=f"✓  {title}" if self.onboarding.has(key) else f"○  {title}")
         if complete:
-            self.dismiss_setup.pack(anchor="w", pady=(6, 0))
+            self.setup_status.pack(anchor="w", pady=(6, 0))
+        else:
+            self.setup_status.pack_forget()
 
     @staticmethod
     def _label(parent, text, *, size=12, bold=False, background=WHITE, wrap=0):

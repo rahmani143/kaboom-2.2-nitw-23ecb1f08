@@ -3,7 +3,8 @@
 import tkinter as tk
 from tkinter import font, ttk
 
-from .home_gui import BG, BLUE, BORDER, INK, MUTED, NAV, WHITE
+from .home_gui import BG, BLUE, BORDER, INK, MUTED, WHITE
+from .dialog_position import window_position
 from .onboarding import GET_STARTED
 from .rounded_widgets import RoundedButton, RoundedCard
 
@@ -113,15 +114,15 @@ TAB_GUIDE = {
 
 
 TOUR_STEPS = (
-    ("Add your files", "Choose the folder containing the Salesforce and HubSpot CSVs. "
+    ("Add your files", "Choose two CRM CSVs in either order. Use + to add more files. "
      "Click Load exports if you want to inspect the records first.", "Add files"),
     ("Preview the changes", "Click Preview to see links, field changes, and pending reviews. "
      "Choose Apply these changes when you are ready, or Cancel to go back.", "Add files"),
     ("Check uncertain matches", "Open Identity check to decide whether records belong to the same person. "
      "Open Detail finalization to choose between conflicting CRM values.", "Needs your check"),
-    ("Look up a person", "Select a name in People. Tick Salesforce, HubSpot, or Proposed values "
+    ("Look up a person", "Select a name in Updated list. Tick Salesforce, HubSpot, or Proposed values "
      "to compare those panes. Right-click the person for field review or to split a link.", "People"),
-    ("See why things changed", "Open What changed and select a decision to see its evidence. "
+    ("See why things changed", "Open Recent update and select a decision to see its evidence. "
      "Use Last update summary for the run counts.", "What changed"),
 )
 
@@ -133,38 +134,35 @@ def open_guide(root, navigate, onboarding=None):
         return existing
     window = tk.Toplevel(root, name="contactsync_guide")
     window.title("How to use ContactSync")
-    window.geometry("770x420")
-    window.minsize(690, 400)
+    minimum = (360, 275)
+    saved_geometry = onboarding.guide_geometry() if onboarding else None
+    width, height, position = saved_geometry or (430, 290, None)
+    initial_geometry = (max(minimum[0], width), max(minimum[1], height), position)
+    current_geometry = initial_geometry
+    window.geometry(f"{initial_geometry[0]}x{initial_geometry[1]}{position or ''}")
+    window.minsize(*minimum)
     window.transient(root)
     window.bind("<Escape>", lambda _: window.destroy())
-    frame = tk.Frame(window, background=BG)
-    frame.pack(fill="both", expand=True)
-    sidebar = tk.Frame(frame, background=NAV, padx=14, pady=16)
-    sidebar.pack(side="left", fill="y")
-    tk.Label(sidebar, text="ContactSync", background=NAV, foreground=WHITE,
-             font=("Segoe UI", 16, "bold")).pack(anchor="w", pady=(0, 14))
-    outline = tk.Frame(sidebar, background=NAV)
-    outline.pack(fill="x")
-    main = tk.Frame(frame, background=BG, padx=18, pady=16)
-    main.pack(side="left", fill="both", expand=True)
+    main = tk.Frame(window, background=BG, padx=12, pady=10)
+    main.pack(fill="both", expand=True)
     tk.Label(main, text="How to use ContactSync", background=BG, foreground=INK,
-             font=("Segoe UI", 20, "bold")).pack(anchor="w")
+             font=("Segoe UI", 15, "bold")).pack(anchor="w")
     progress = tk.StringVar()
     step = tk.IntVar()
     heading = tk.StringVar()
     description = tk.StringVar()
     tk.Label(main, textvariable=progress, background=BG, foreground=MUTED).pack(anchor="w", pady=(5, 3))
-    ttk.Progressbar(main, maximum=len(TOUR_STEPS), variable=step).pack(fill="x", pady=(0, 12))
+    ttk.Progressbar(main, maximum=len(TOUR_STEPS), variable=step).pack(fill="x", pady=(0, 6))
+    controls = tk.Frame(main, background=BG)
+    controls.pack(side="bottom", fill="x", pady=(6, 0))
     card = RoundedCard(main, fill=WHITE, border=BORDER)
     card.pack(fill="both", expand=True)
     tk.Label(card.content, textvariable=heading, background=WHITE, foreground=INK,
-             font=("Segoe UI", 15, "bold"), anchor="w", justify="left").pack(fill="x")
+             font=("Segoe UI", 13, "bold"), anchor="w", justify="left").pack(fill="x")
     paragraph = tk.Label(card.content, textvariable=description, background=WHITE, foreground=MUTED,
                          anchor="w", justify="left")
-    paragraph.pack(fill="x", pady=(6, 12))
-    card.content.bind("<Configure>", lambda event: paragraph.configure(wraplength=max(260, event.width - 15)))
-    controls = tk.Frame(main, background=BG)
-    controls.pack(side="bottom", fill="x", pady=(10, 0))
+    paragraph.pack(fill="x", pady=(4, 6))
+    card.content.bind("<Configure>", lambda event: paragraph.configure(wraplength=max(100, event.width - 8)))
     index = 0
 
     def render():
@@ -177,10 +175,6 @@ def open_guide(root, navigate, onboarding=None):
         back.state(["!disabled"] if index else ["disabled"])
         forward.set_text("Finish" if index == len(TOUR_STEPS) - 1 else "Next")
         jump.set_text(f"Open {page}")
-        for position, button in enumerate(step_buttons):
-            button.set_fill(BLUE if position == index else NAV)
-            done = onboarding and onboarding.has(GET_STARTED[position][0])
-            button.set_text(f"{'✓' if done else str(position + 1) + '.'} {TOUR_STEPS[position][0]}")
 
     def select(position):
         nonlocal index
@@ -197,13 +191,6 @@ def open_guide(root, navigate, onboarding=None):
         page = TOUR_STEPS[index][2]
         navigate(page)
 
-    step_buttons = []
-    for position, (title, _, _) in enumerate(TOUR_STEPS):
-        button = RoundedButton(outline, f"{position + 1}. {title}", lambda i=position: select(i),
-                               fill=NAV, color=WHITE, hover="#29416D", anchor="w")
-        button.pack(fill="x", pady=2)
-        step_buttons.append(button)
-
     jump = RoundedButton(card.content, "Open page", open_page,
                          fill=WHITE, color=BLUE, hover="#EEF2FA", outline=BORDER)
     jump.pack(anchor="w")
@@ -214,7 +201,20 @@ def open_guide(root, navigate, onboarding=None):
     back.pack(side="right", padx=6)
     if onboarding:
         stop_updates = onboarding.subscribe(render)
-        window.bind("<Destroy>", lambda event: stop_updates() if event.widget is window else None, add="+")
+
+        def remember_geometry(event):
+            nonlocal current_geometry
+            if event.widget is window and window.state() == "normal":
+                current_geometry = (event.width, event.height, window_position(window))
+
+        def close(event):
+            if event.widget is window:
+                stop_updates()
+                if current_geometry != initial_geometry:
+                    onboarding.save_guide_geometry(current_geometry)
+
+        window.bind("<Configure>", remember_geometry, add="+")
+        window.bind("<Destroy>", close, add="+")
     render()
     forward.focus_set()
     return window
