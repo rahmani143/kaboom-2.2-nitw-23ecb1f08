@@ -53,6 +53,12 @@ contacts or links**.
 
 ## Demo walkthrough
 
+Start with **Get started** on **Home**. Click a checklist item to open its page,
+or use **Continue** to go to the next unfinished item. For a guided walkthrough,
+open **How to use** in the sidebar. You can leave it open while you work and
+use **Next** or **Back** to move through it. The checklist starts fresh each
+time you launch ContactSync.
+
 1. **Preview the update.** See new people, new links, changes to individual
    fields, and items waiting for review. **Apply these changes** saves the
    previewed update. **Cancel** leaves the database untouched.
@@ -60,28 +66,38 @@ contacts or links**.
    ![The read-only Preview page showing pending reviews on a repeat run](docs/screenshots/preview.png)
 
 2. **Review Hannah Brooks’s identity.** Open **Needs your check → Identity
-   check**. Hannah has two Salesforce records and one HubSpot record. Compare
-   all three, set their **Belongs to** choices, and confirm the live grouping
-   before saving.
+   check** and click **Open** on Hannah’s card. Hannah has two Salesforce
+   records and one HubSpot record. Compare all three, assign each to **Person A**
+   in the **Belongs to** column, and click **Save grouping** after checking the
+   live preview.
 
    ![Hannah Brooks group review showing two Salesforce records, one HubSpot record, and the live grouping preview](docs/screenshots/group-review.png)
 
 3. **Choose which details to keep.** Open **Detail finalization** to compare
-   the CRM values and save your choices. The defaults fill blanks with a
+   the CRM values. For Hannah, pick **Hannah** as the first name and click
+   **Save all choices**. The defaults fill blanks with a
    usable value, treat equivalent titles as equal, and preserve opt-outs.
    Conflicting values go to review. The newest email or title can appear as
    a suggestion.
-4. **Inspect the result.** **Updated list** shows the source IDs grouped by person.
-   **Recent update** records source values, reasons, and reviewer actions. A
-   waiting entry can open its review. If a link is wrong, use **Split linked
-   records** to move a source record to its own contact.
+4. **Inspect the result.** In **Updated list**, select a person and tick the
+   Salesforce, HubSpot, or **Proposed values** boxes to compare those details.
+   Right-click a person to review fields or use **Split linked records** to
+   move an incorrectly linked record to its own contact. **Recent update**
+   shows what changed and why. Open a pending decision there to jump to its review.
 5. **Replay the same files.** In **Add files**, choose **Use existing database**
    and select the database from the first run. Keep the same CSVs, click
    **Run sync**, and open **Recent update → Last update summary**. The replay
    creates zero new contacts and zero new links.
 
-The in-app **Get started** checklist and [written guide](HOW_TO_USE.md)
-cover the workflow. Data dialogs support **Copy JSON** and **Download JSON**.
+### Using the desktop app
+
+- Use **Back** and **Forward** to revisit pages. You can also use
+  **Alt+Left** and **Alt+Right**, or the mouse’s side buttons on Windows.
+- Hover over clipped text to read it in full. Click **Got it** to dismiss
+  a page hint. The app remembers which hints you dismissed.
+- Use **Copy JSON** or **Download JSON** in data dialogs to keep a copy.
+- The main window and guide remember their size and position. Other
+  ContactSync dialogs remember where you closed them.
 
 ## Evaluation
 
@@ -146,7 +162,9 @@ python -m data.generate_test_dataset --people 50 --seed 42
 
 Change `--people` to set how many fictional people to generate. Change
 `--seed` to get a different dataset, or reuse the same count and seed to
-reproduce the exports.
+reproduce the exports. To enter the number interactively, run
+`python -m data.generate_test_dataset` without arguments. The generated
+`test_report.json` compares the saved links with the expected fictional matches.
 
 1. In **Add files**, choose the two contact CSVs from the printed **Export folder**.
 2. To test a **first import**, click **Create new database** and choose a
@@ -183,12 +201,15 @@ repo. Production accuracy and performance on large exports need broader tests.
 
 ## AI usage
 
-I used OpenAI Codex to help implement the engine, desktop GUI, and regression
-tests. The AI initially limited each person to one record per CRM. I caught
-that while reviewing Hannah Brooks: Salesforce record `0035e00000CON11`
-could not join the contact already linked to Salesforce `0035e00000CON10`
-and HubSpot `510010`.
+I used OpenAI Codex and Claude throughout the project to help build the matching
+engine, develop the desktop GUI, and refine workflows such as previewing changes,
+reviewing uncertain matches, and replaying imports. I also used them to brainstorm
+edge cases, write regression tests, and make small usability improvements as I
+tested the app.
 
-We changed manual review to support multiple records from the same CRM
-under one person. A regression test verifies that confirming all three
-preserves the grouping and contact ID on replay.
+One issue I caught during testing was that the engine allowed only one record
+per CRM for each person. That prevented me from grouping all three of Hannah
+Brooks’s records. I used AI assistance to update the review workflow so I could
+confirm that multiple records from the same CRM belonged to one person. A
+regression test verifies that the grouping and contact ID stay the same when
+the files are imported again.
